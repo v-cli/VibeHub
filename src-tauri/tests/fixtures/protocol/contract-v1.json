@@ -1,0 +1,32 @@
+{
+  "protocolVersion": "1.0",
+  "errorCodes": [
+    "INVALID_ARGUMENT",
+    "NOT_FOUND",
+    "PATH_INVALID",
+    "CONFLICT",
+    "NETWORK_ERROR",
+    "DEPENDENCY_MISSING",
+    "PROTOCOL_MISMATCH",
+    "MALFORMED_OUTPUT",
+    "OUTPUT_LIMIT_EXCEEDED",
+    "AUTH_REQUIRED",
+    "KEYRING_UNAVAILABLE",
+    "SECURITY_BLOCKED",
+    "PROCESS_TIMEOUT",
+    "PROCESS_CANCELLED",
+    "IO_ERROR",
+    "DATABASE_ERROR",
+    "INTERNAL_ERROR"
+  ],
+  "taskEventTypes": [
+    "started",
+    "progress",
+    "warning",
+    "log",
+    "waiting_confirmation",
+    "completed",
+    "failed",
+    "cancelled"
+  ]
+}

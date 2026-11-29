@@ -1,0 +1,29 @@
+{
+  "protocolVersion": "1.0",
+  "tool": "vr",
+  "toolVersion": "0.1.0",
+  "requestId": "00000000-0000-4000-8000-000000000009",
+  "ok": true,
+  "data": {
+    "protocolVersion": "1.0",
+    "tool": "vr",
+    "toolVersion": "0.1.0",
+    "commands": [
+      {
+        "name": "status",
+        "readOnly": true,
+        "supportsDryRun": false,
+        "supportsStream": false,
+        "supportsCancel": false,
+        "argumentsSchema": { "type": "object" },
+        "futureCommandField": { "enabled": true }
+      }
+    ],
+    "dependencies": ["git"],
+    "minimumGuiVersion": "0.1.0",
+    "futureField": { "value": 42 }
+  },
+  "warnings": [],
+  "error": null,
+  "futureEnvelopeField": true
+}

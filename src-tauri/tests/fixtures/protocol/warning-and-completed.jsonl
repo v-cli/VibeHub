@@ -1,0 +1,3 @@
+{"type":"started","requestId":"00000000-0000-4000-8000-000000000006","sequence":0,"operation":"snapshot"}
+{"type":"warning","requestId":"00000000-0000-4000-8000-000000000006","sequence":1,"code":"SENSITIVE_FILE_SKIPPED","message":"A sensitive file was skipped.","details":{"path":".env"}}
+{"type":"completed","requestId":"00000000-0000-4000-8000-000000000006","sequence":2,"ok":true,"result":{"snapshotId":"snap-1"}}

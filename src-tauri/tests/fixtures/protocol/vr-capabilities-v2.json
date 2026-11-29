@@ -1,0 +1,25 @@
+{
+  "protocolVersion": "2.0",
+  "tool": "vr",
+  "toolVersion": "0.2.0",
+  "requestId": "fixture",
+  "ok": true,
+  "data": {
+    "protocolVersion": "2.0",
+    "tool": "vr",
+    "toolVersion": "0.2.0",
+    "commands": [
+      {
+        "name": "pair.list",
+        "readOnly": true,
+        "supportsDryRun": false,
+        "supportsStream": false,
+        "supportsCancel": false,
+        "argumentsSchema": { "type": "object" }
+      }
+    ],
+    "dependencies": ["git"]
+  },
+  "warnings": [],
+  "error": null
+}

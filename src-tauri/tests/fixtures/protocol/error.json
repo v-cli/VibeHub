@@ -1,0 +1,15 @@
+{
+  "protocolVersion": "1.0",
+  "tool": "vr",
+  "toolVersion": "0.1.0",
+  "requestId": "00000000-0000-4000-8000-000000000002",
+  "ok": false,
+  "data": null,
+  "warnings": [],
+  "error": {
+    "code": "AUTH_REQUIRED",
+    "message": "Authentication is required for this remote.",
+    "retryable": true,
+    "details": {}
+  }
+}

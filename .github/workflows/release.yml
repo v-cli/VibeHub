@@ -1,0 +1,180 @@
+name: release
+
+on:
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: Update channel
+        required: true
+        default: stable
+        type: choice
+        options: [stable, staged]
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: "1"
+
+jobs:
+  quality:
+    name: exact release commit quality
+    uses: ./.github/workflows/quality.yml
+
+  build:
+    needs: quality
+    name: bundle / ${{ matrix.platform }}
+    environment: release
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows
+            os: windows-latest
+            bundles: msi,nsis
+          - platform: macos
+            os: macos-latest
+            bundles: app,dmg
+          - platform: linux
+            os: ubuntu-latest
+            bundles: appimage,deb,rpm
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          python-version: "3.12"
+      - name: Match release tag to the three product versions
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: python
+        run: |
+          import json, os, pathlib, tomllib
+          root = pathlib.Path('.')
+          versions = [json.loads((root / p).read_text())['version'] for p in ('package.json', 'src-tauri/tauri.conf.json')]
+          versions.append(tomllib.loads((root / 'src-tauri/Cargo.toml').read_text())['package']['version'])
+          if len(set(versions)) != 1 or os.environ['GITHUB_REF_NAME'] != 'v' + versions[0]:
+              raise SystemExit(f'Tag does not match product versions: {versions}')
+      - name: Install Linux bundle dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf rpm
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+      - run: npm install --global pnpm@11.20.0
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.88.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: pnpm install --frozen-lockfile
+      - name: Import Windows code-signing certificate
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $bytes = [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE)
+          $path = Join-Path $env:RUNNER_TEMP "vibehub-release.pfx"
+          [IO.File]::WriteAllBytes($path, $bytes)
+          $password = ConvertTo-SecureString $env:WINDOWS_CERTIFICATE_PASSWORD -AsPlainText -Force
+          $certificate = Import-PfxCertificate -FilePath $path -CertStoreLocation Cert:\CurrentUser\My -Password $password
+          "WINDOWS_CERTIFICATE_THUMBPRINT=$($certificate.Thumbprint)" >> $env:GITHUB_ENV
+          Remove-Item $path -Force
+        env:
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+      - name: Build signed Windows bundles and updater artifacts
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          pnpm tauri build --ci --bundles "${{ matrix.bundles }}" --config "{\"bundle\":{\"windows\":{\"certificateThumbprint\":\"$WINDOWS_CERTIFICATE_THUMBPRINT\",\"digestAlgorithm\":\"sha256\",\"timestampUrl\":\"http://timestamp.digicert.com\"}}}"
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+      - name: Build signed macOS/Linux bundles and updater artifacts
+        if: runner.os != 'Windows'
+        shell: bash
+        run: pnpm tauri build --ci --bundles "${{ matrix.bundles }}"
+        env:
+          # Protected environment secrets only. GitHub masks values and these
+          # variables are never copied into artifact metadata.
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      - name: Verify Windows installer signatures
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $files = @(Get-ChildItem src-tauri/target/release/bundle -Recurse -File -Include *.msi,*.exe)
+          if (!$files.Count) { throw 'No installers to verify' }
+          foreach ($file in $files) {
+            $signature = Get-AuthenticodeSignature $file.FullName
+            if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Thumbprint -ne $env:WINDOWS_CERTIFICATE_THUMBPRINT) { throw "Unexpected signature: $file" }
+          }
+      - name: Verify macOS signature and notarization
+        if: runner.os == 'macOS'
+        run: |
+          app=src-tauri/target/release/bundle/macos/VibeHub.app
+          codesign --verify --deep --strict "$app"
+          spctl --assess --type execute "$app"
+          xcrun stapler validate "$app"
+      - name: Generate SHA-256 manifest
+        run: node scripts/release/verify-artifacts.mjs src-tauri/target/release/bundle
+      - name: Sign Linux checksum manifest
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          printf '%s' "$LINUX_RELEASE_GPG_PRIVATE_KEY" | gpg --batch --import
+          gpg --batch --yes --armor --detach-sign src-tauri/target/release/bundle/SHA256SUMS
+          gpg --batch --verify src-tauri/target/release/bundle/SHA256SUMS.asc src-tauri/target/release/bundle/SHA256SUMS
+        env:
+          LINUX_RELEASE_GPG_PRIVATE_KEY: ${{ secrets.LINUX_RELEASE_GPG_PRIVATE_KEY }}
+      - name: Scan release metadata for credential-shaped data
+        run: node tests/scripts/scan-artifacts.mjs src-tauri/target/release/bundle
+      # Keep per-platform SHA256SUMS paths, signatures and .app symlinks intact.
+      - name: Archive verified bundle tree
+        shell: bash
+        run: |
+          bundle=src-tauri/target/release/bundle
+          mkdir release-assets
+          tar -czf "release-assets/VibeHub-${{ matrix.platform }}.tar.gz" -C "$bundle" .
+          find "$bundle" -maxdepth 2 -type f \( -name '*.msi' -o -name '*.exe' -o -name '*.dmg' -o -name '*.AppImage' -o -name '*.deb' -o -name '*.rpm' \) -exec cp {} release-assets/ \;
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vibehub-${{ matrix.platform }}
+          path: release-assets/
+          if-no-files-found: error
+          retention-days: 30
+
+  publish:
+    name: publish release evidence
+    needs: [quality, build]
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Stage tag assets for release acceptance
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          files: artifacts/*/*
+          fail_on_unmatched_files: true
+          generate_release_notes: true

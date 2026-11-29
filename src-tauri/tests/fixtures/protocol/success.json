@@ -1,0 +1,10 @@
+{
+  "protocolVersion": "1.0",
+  "tool": "vv",
+  "toolVersion": "0.1.0",
+  "requestId": "00000000-0000-4000-8000-000000000001",
+  "ok": true,
+  "data": { "snapshots": [] },
+  "warnings": [],
+  "error": null
+}

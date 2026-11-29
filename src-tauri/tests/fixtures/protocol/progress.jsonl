@@ -1,0 +1,3 @@
+{"type":"started","requestId":"00000000-0000-4000-8000-000000000005","sequence":0,"operation":"push"}
+{"type":"progress","requestId":"00000000-0000-4000-8000-000000000005","sequence":1,"current":12,"total":100,"message":"Hashing files","futureEventField":true}
+{"type":"completed","requestId":"00000000-0000-4000-8000-000000000005","sequence":2,"ok":true,"result":{"pushed":true}}

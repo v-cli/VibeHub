@@ -1,0 +1,45 @@
+{
+  "protocolVersion": "1.0",
+  "tool": "vr",
+  "toolVersion": "0.1.0",
+  "requestId": "00000000-0000-4000-8000-000000000008",
+  "ok": true,
+  "data": {
+    "protocolVersion": "1.0",
+    "tool": "vr",
+    "toolVersion": "0.1.0",
+    "commands": [
+      {
+        "name": "status",
+        "readOnly": true,
+        "supportsDryRun": false,
+        "supportsStream": false,
+        "supportsCancel": false,
+        "argumentsSchema": {
+          "type": "object",
+          "properties": {
+            "project": { "type": "string" }
+          },
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "push",
+        "readOnly": false,
+        "supportsDryRun": true,
+        "supportsStream": true,
+        "supportsCancel": true,
+        "argumentsSchema": {
+          "type": "object",
+          "properties": {
+            "remote": { "type": "string" }
+          }
+        }
+      }
+    ],
+    "dependencies": ["git"],
+    "minimumGuiVersion": "0.1.0"
+  },
+  "warnings": [],
+  "error": null
+}
