@@ -1,0 +1,66 @@
+[package]
+name = "vibehub"
+version = "0.2.0-alpha.6"
+description = "Local control plane for the v-cli family"
+authors = ["v-cli"]
+license = "Apache-2.0"
+repository = "https://github.com/v-cli/VibeHub"
+include = ["/src/**", "/migrations/**", "/tests/**", "/capabilities/**", "/gen/schemas/*.json", "/icons/**", "/dist/**", "/build.rs", "/tauri.conf.json", "/LICENSE", "/README.md"]
+edition = "2021"
+rust-version = "1.88"
+default-run = "VibeHub"
+autobins = false
+
+[lib]
+name = "vibehub_lib"
+crate-type = ["rlib"]
+
+[[bin]]
+name = "VibeHub"
+path = "src/main.rs"
+
+[[bin]]
+name = "process_fixture"
+path = "tests/fixtures/process_fixture.rs"
+test = false
+bench = false
+required-features = ["test-fixtures"]
+
+[[test]]
+name = "integration_smoke"
+required-features = ["test-fixtures"]
+
+[[test]]
+name = "core_mvp_e2e"
+required-features = ["test-fixtures"]
+
+[[test]]
+name = "process_runner"
+required-features = ["test-fixtures"]
+
+[features]
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]
+test-fixtures = []
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dependencies]
+blake3 = "1"
+dirs = "5"
+globset = "0.4"
+regex = "1"
+rusqlite = { version = "0.32", features = ["backup", "bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tokio = { version = "1", features = ["io-util", "macros", "process", "rt-multi-thread", "sync", "time"] }
+uuid = { version = "1", features = ["serde", "v4"] }
+
+[dev-dependencies]
+tempfile = "3"

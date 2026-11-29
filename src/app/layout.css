@@ -1,0 +1,662 @@
+/* Comfortable application pages; CLI Tools deliberately retains its compact
+   density. Container queries use the real content width, including the sidebar. */
+:root {
+  --font-content: 14px;
+  --font-label: 13px;
+  --font-meta: 12px;
+  --surface-raised: var(--surface);
+  --surface-subtle: var(--surface-soft);
+  --warning: var(--attention);
+}
+
+.page-comfortable {
+  container-type: inline-size;
+  font-size: var(--font-content);
+  line-height: 1.55;
+}
+
+.page-comfortable .page-header {
+  padding: 24px 32px 0;
+}
+.page-comfortable .page-body {
+  padding: 0 32px 40px;
+}
+.page-comfortable .page-title {
+  flex-wrap: wrap;
+  gap: 12px 20px;
+  margin-bottom: 24px;
+}
+.page-comfortable h1 {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.3;
+}
+.page-comfortable .page-title p {
+  flex: 1 1 280px;
+  font-size: var(--font-label);
+  line-height: 1.65;
+}
+.page-comfortable .page-header-actions {
+  max-width: 100%;
+  flex-shrink: 1;
+}
+.page-comfortable h2 {
+  font-size: 17px;
+  line-height: 1.4;
+}
+.page-comfortable h3 {
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+/* Shared text hierarchy, including drawers and dialogs rendered in a page. */
+.page-comfortable
+  :is(
+    small,
+    dt,
+    .cell-note,
+    .section-link,
+    .pagination,
+    .project-summary,
+    .project-times,
+    .pair-id-row,
+    .pair-direction-row,
+    .repository-type-badge,
+    .status-tag,
+    .risk-badge,
+    .tool-command,
+    .metric-head,
+    .metric small,
+    .control-status,
+    .control-links small,
+    .health-summary article > span,
+    .summary-cards span,
+    .logs > p,
+    .logs li,
+    .audit-chain li,
+    .retry-suggestion,
+    .progress-label,
+    .inline-error,
+    .warning-text,
+    .privacy-boundary
+  ) {
+  font-size: var(--font-meta);
+  line-height: 1.5;
+  letter-spacing: normal;
+}
+.page-comfortable
+  :is(
+    label,
+    input,
+    select,
+    textarea,
+    .searchable-select-trigger,
+    .searchable-select-options button,
+    .primary-button,
+    .secondary-button,
+    .danger-button,
+    .text-danger,
+    .filter-bar button,
+    .data-table,
+    .diff-row,
+    .settings-card p,
+    .settings-card label,
+    .readonly-field,
+    .path-list li,
+    .control-links b,
+    .security-banner p,
+    .task-times dd,
+    .details-list dd,
+    .identity-badge b,
+    .identity-card dd,
+    .relocate-panel p,
+    .git-live-heading p,
+    .git-account-auth-row p,
+    .git-remote-setup-heading p,
+    .git-account-switcher,
+    .plugin-card p,
+    .plugin-card dl div,
+    .extension-section > header p,
+    .vc-result ul,
+    .search-results article p
+  ) {
+  font-size: var(--font-label);
+  line-height: 1.55;
+}
+.page-comfortable :is(input, textarea) {
+  font-family: var(--font-body);
+}
+.page-comfortable
+  :is(.primary-button, .secondary-button, .danger-button, .text-danger) {
+  min-height: 38px;
+  padding-block: 7px;
+  justify-content: center;
+  text-align: center;
+}
+.page-comfortable .filter-bar button {
+  min-height: 34px;
+}
+.page-comfortable .data-table th {
+  font-size: var(--font-meta);
+  letter-spacing: normal;
+}
+.page-comfortable :is(.dialog, .drawer) {
+  font-size: var(--font-content);
+}
+.page-comfortable :is(.dialog, .drawer) > header h2 {
+  font-size: 20px;
+}
+.page-comfortable :is(.workspace-form, .confirmation-plan) {
+  gap: 16px;
+}
+.page-comfortable :is(.form-columns, .metadata-columns) {
+  gap: 12px;
+}
+.page-comfortable .check-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.page-comfortable .check-row input {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  margin: 3px 0 0;
+  accent-color: var(--brand);
+}
+
+/* Let controls and long translated labels wrap instead of being clipped by
+   the page's horizontal overflow boundary. */
+.page-comfortable
+  :is(
+    .page-toolbar,
+    .toolbar-actions,
+    .section-heading,
+    .workspace-heading-actions,
+    .project-heading-actions,
+    .project-row-actions,
+    .dialog-actions,
+    .project-init-actions,
+    .project-dialog-actions,
+    .workspace-card header,
+    .workspace-card footer,
+    .scan-stats,
+    .profile-row,
+    .pair-card > header,
+    .pair-card-summary-right,
+    .pair-repository-path-row,
+    .label-row,
+    .detail-status,
+    .plan-footer,
+    .preview-toolbar,
+    .baseline-warning,
+    .workspace-alert,
+    .task-card header,
+    .git-header-actions,
+    .git-live-heading,
+    .git-live-actions,
+    .git-live-commit,
+    .git-remote-setup-heading,
+    .git-account-auth-row,
+    .git-device-code,
+    .plugin-card > header,
+    .vc-result > header,
+    .search-results article header,
+    .search-pagination
+  ) {
+  flex-wrap: wrap;
+}
+.page-comfortable :is(.section-heading, .page-toolbar) {
+  gap: 12px 16px;
+  margin-bottom: 18px;
+}
+.page-comfortable .search-field {
+  min-width: 0;
+  flex: 1 1 240px;
+}
+.page-comfortable
+  :is(
+    .search-field input,
+    .path-display code,
+    .page-header-tools,
+    .task-card header > div,
+    .plugin-card header > div,
+    .git-live-controls label,
+    .git-account-manager > *,
+    .metadata-columns > section
+  ) {
+  min-width: 0;
+}
+.page-comfortable
+  :is(
+    .workspace-card h2,
+    .project-name b,
+    .profile-row > div,
+    .task-card h2,
+    .readonly-field,
+    .path-list code,
+    .plan-context code,
+    .preview-file code,
+    .preview-file small,
+    .restore-files code,
+    .git-selected-pair-route,
+    .git-live-actions code,
+    .git-live-commit code,
+    .plugin-card b,
+    .automation-policy small,
+    .state-card
+  ) {
+  overflow-wrap: anywhere;
+}
+.page-comfortable :is(.status-tag, .risk-badge) {
+  max-width: 100%;
+  white-space: normal;
+}
+.page-comfortable .empty-state {
+  padding: 24px;
+}
+.page-comfortable .empty-state :is(h3, p) {
+  margin: 0;
+}
+
+/* Overview: retain useful columns without squeezing status labels. */
+.page-comfortable
+  :is(
+    .health-summary,
+    .metric-grid,
+    .task-grid,
+    .workspace-grid,
+    .identity-grid,
+    .settings-grid,
+    .summary-cards
+  ) {
+  gap: 16px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+}
+.page-comfortable .health-summary {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+}
+.page-comfortable .settings-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.page-comfortable .metric {
+  min-height: 160px;
+}
+.page-comfortable .dashboard-strip {
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  margin-bottom: 24px;
+}
+.page-comfortable .security-banner {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-content: center;
+}
+.page-comfortable .security-banner > .risk-badge {
+  grid-column: 2;
+  justify-self: start;
+}
+
+/* Projects / snapshots: filters flow at their intrinsic usable width. */
+.page-comfortable .project-filters {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.page-comfortable .project-search-sort {
+  grid-column: 1 / -1;
+  grid-template-columns: minmax(180px, 1fr) auto;
+}
+.page-comfortable .snapshot-filters {
+  grid-template-columns: minmax(220px, 1fr) auto;
+  gap: 12px;
+}
+.page-comfortable .snapshot-filters .search-field {
+  grid-column: auto;
+}
+.page-comfortable .snapshot-filter-controls {
+  grid-template-columns: minmax(130px, 170px) minmax(105px, 140px) 150px;
+}
+.page-comfortable .project-row {
+  grid-template-columns: 30px minmax(0, 1fr) minmax(220px, 240px) minmax(
+      76px,
+      90px
+    );
+  min-height: 76px;
+  padding: 10px 12px;
+  gap: 14px;
+}
+.page-comfortable .project-row-actions {
+  grid-column: auto;
+}
+.page-comfortable .project-row-actions button {
+  min-height: 30px;
+  padding: 3px 10px;
+}
+.page-comfortable .project-times {
+  display: grid;
+}
+.page-comfortable .snapshot-card {
+  padding: 16px;
+}
+.page-comfortable .snapshot-card-footer {
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+.page-comfortable .snapshot-card-footer small:last-child {
+  flex-shrink: 1;
+}
+.page-comfortable .profile-section {
+  padding: 20px;
+}
+.page-comfortable .pair-list > .profile-section {
+  margin-top: 0;
+}
+.page-comfortable .pair-card {
+  background: var(--surface-soft);
+}
+.page-comfortable .pair-card-summary h2 {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* Sync: give paths, metadata, and explicit conflict decisions their own space. */
+.page-comfortable .plan-context {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.page-comfortable .diff-stats {
+  grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
+  gap: 10px;
+}
+.page-comfortable .sync-preview-grid {
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+}
+.page-comfortable .preview-file {
+  grid-template-columns: 22px minmax(0, 1fr) auto;
+}
+.page-comfortable .baseline-warning > label:not(.check-row) {
+  flex: 1 1 280px;
+  display: grid;
+  gap: 8px;
+}
+.page-comfortable
+  :is(.baseline-warning, .automation-policy)
+  input:not([type="checkbox"]) {
+  width: 100%;
+  min-width: 0;
+  min-height: 38px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+}
+.diff-list {
+  margin-bottom: 20px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  overflow: hidden;
+}
+.diff-list > header {
+  padding: 16px;
+  background: var(--surface-soft);
+}
+.diff-list > article {
+  padding: 16px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  border-top: 1px solid var(--border);
+}
+.diff-list :is(code, small) {
+  overflow-wrap: anywhere;
+}
+.diff-list small {
+  color: var(--muted);
+}
+
+/* Git / extensions / automation: remove fixed minimums from nested grids. */
+.page-comfortable .git-pair-picker {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.page-comfortable .git-remote-setup-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.page-comfortable .git-live-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+.page-comfortable .git-live-controls :is(input, select) {
+  width: 100%;
+  min-width: 0;
+}
+.page-comfortable .git-live-commit label {
+  flex: 1 1 260px;
+}
+.page-comfortable .git-account-manager {
+  grid-template-columns: minmax(150px, 0.65fr) minmax(0, 2fr);
+}
+.page-comfortable .plugin-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+}
+.page-comfortable :is(.plugin-card, .extension-section, .vc-result) {
+  min-width: 0;
+}
+.page-comfortable .extension-section > .primary-button,
+.page-comfortable .automation-policy > .primary-button {
+  justify-self: start;
+}
+.page-comfortable .automation-policy {
+  max-width: none;
+}
+.page-comfortable .automation-policy header {
+  flex-wrap: wrap;
+}
+.page-comfortable .automation-policy header p {
+  margin: 8px 0 0;
+  color: var(--muted);
+}
+.automation-definition-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+.automation-definition-row small {
+  flex: 1 1 240px;
+}
+.automation-definition-row button {
+  min-height: 38px;
+  padding: 7px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+}
+
+/* Tasks / settings: readable logs and controls that fit their cards. */
+.page-comfortable .task-primary-filters {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px 16px;
+}
+.page-comfortable .task-primary-filters .filter-bar {
+  margin-bottom: 18px;
+}
+.page-comfortable .task-filter-actions {
+  min-width: 0;
+  margin-left: auto;
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.page-comfortable .task-status-filter select {
+  min-height: 44px;
+  padding: 0 32px 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--bg-elevated);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+.page-comfortable .task-scope-filter {
+  justify-content: flex-end;
+}
+.page-comfortable .task-advanced-filters {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  gap: 12px;
+  margin-top: 0;
+}
+.page-comfortable .task-badges {
+  justify-content: flex-start;
+}
+.page-comfortable .logs li {
+  grid-template-columns: 80px minmax(0, 1fr) auto;
+}
+.page-comfortable .settings-card label {
+  grid-template-columns: minmax(0, 1fr) minmax(120px, 1fr);
+  gap: 12px;
+  padding-block: 14px;
+}
+.page-comfortable .settings-card select {
+  width: 100%;
+  height: auto;
+  min-height: 38px;
+}
+.page-comfortable .path-list li {
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+@container (max-width: 860px) {
+  .page-comfortable .page-title p {
+    flex-basis: 100%;
+    order: 3;
+    padding-left: 0;
+    border-left: 0;
+    max-width: none;
+  }
+  .page-comfortable
+    :is(.dashboard-strip, .sync-preview-grid, .git-pair-picker) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .page-comfortable .preview-tree {
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+  }
+}
+
+@container (max-width: 600px) {
+  .page-comfortable .task-primary-filters {
+    flex-wrap: wrap;
+  }
+  .page-comfortable .task-filter-actions {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+  .page-comfortable .task-scope-filter {
+    flex: 1 1 100%;
+  }
+  .page-comfortable .page-header {
+    padding: 20px 16px 0;
+  }
+  .page-comfortable .page-body {
+    padding: 0 16px 32px;
+  }
+  .page-comfortable .settings-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .page-comfortable .page-header-actions {
+    width: 100%;
+    margin-left: 0;
+  }
+  .page-comfortable
+    :is(
+      .project-search-sort,
+      .plan-context,
+      .metadata-columns,
+      .git-live-grid,
+      .git-remote-setup-grid,
+      .git-account-manager,
+      .pair-map,
+      .alert-grid,
+      .settings-card label
+    ) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .page-comfortable .project-filter-selects {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .page-comfortable .snapshot-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .page-comfortable .snapshot-filter-controls {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .page-comfortable .project-index-heading {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .page-comfortable .project-heading-actions {
+    justify-content: flex-start;
+  }
+  .page-comfortable .pair-map > span {
+    transform: rotate(90deg);
+    justify-self: center;
+  }
+  .page-comfortable .project-row {
+    grid-template-columns: 28px minmax(0, 1fr);
+  }
+  .page-comfortable .project-times {
+    grid-column: 2;
+    grid-template-columns: max-content max-content;
+  }
+  .page-comfortable .project-row-actions {
+    grid-column: 2;
+    width: min(100%, 180px);
+  }
+  .page-comfortable .git-account-manager aside {
+    padding: 0 0 12px;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .page-comfortable .git-account-manager > section {
+    padding: 16px 0 0;
+  }
+  .page-comfortable .diff-list > article {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: start;
+  }
+  .page-comfortable .diff-list select {
+    width: 100%;
+  }
+}
+
+@media (max-width: 650px) {
+  /* Long filter panels must not consume all available height on small screens. */
+  .page-comfortable {
+    overflow-y: auto;
+  }
+  .page-comfortable .page-body {
+    flex: none;
+    overflow: visible;
+  }
+  .page-comfortable .form-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .page-comfortable .git-live-commit label,
+  .page-comfortable .page-toolbar > .search-field {
+    flex: auto;
+  }
+  .page-comfortable .logs li {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+    padding-block: 8px;
+  }
+}

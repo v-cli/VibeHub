@@ -1,0 +1,294 @@
+.git-live-controls {
+  margin-bottom: 14px;
+  padding: 16px;
+  display: grid;
+  gap: 14px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: var(--surface);
+}
+.git-live-heading,
+.git-live-actions,
+.git-live-commit,
+.git-account-auth-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.git-live-heading > div,
+.git-account-auth-row > div {
+  margin-right: auto;
+}
+.git-live-heading p,
+.git-account-auth-row p {
+  margin: 5px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+.git-pair-picker {
+  padding: 12px;
+  display: grid;
+  grid-template-columns: minmax(280px, 1fr) minmax(280px, auto);
+  align-items: end;
+  gap: 10px 16px;
+  border: 1px solid color-mix(in srgb, var(--brand) 35%, var(--border));
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--brand) 5%, var(--surface));
+}
+.git-pair-picker > label {
+  display: grid;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 10px;
+}
+.git-selected-pair-id {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: auto minmax(120px, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 10px;
+}
+.git-selected-pair-id code {
+  min-width: 0;
+  overflow: hidden;
+  padding: 8px 9px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg);
+  color: var(--text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.git-selected-pair-route {
+  grid-column: 1 / -1;
+  color: var(--muted);
+}
+.git-remote-setup {
+  padding: 13px;
+  display: grid;
+  gap: 10px;
+  border: 1px solid color-mix(in srgb, var(--warning) 45%, var(--border));
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--warning) 6%, var(--surface));
+}
+.git-remote-setup-heading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.git-remote-setup-heading > div {
+  margin-right: auto;
+}
+.git-remote-setup-heading h3,
+.git-remote-setup-heading p {
+  margin: 0;
+}
+.git-remote-setup-heading p,
+.git-remote-setup > small {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 10px;
+}
+.git-remote-setup-grid {
+  display: grid;
+  grid-template-columns:
+    minmax(150px, 0.8fr) minmax(120px, 0.55fr) minmax(280px, 1.8fr)
+    auto;
+  align-items: end;
+  gap: 10px;
+}
+.git-remote-setup-grid label {
+  display: grid;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 10px;
+}
+.git-remote-setup-grid input,
+.git-remote-setup-grid select {
+  min-height: 36px;
+  padding: 7px 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  background: var(--bg);
+  color: var(--text);
+}
+.git-live-grid {
+  display: grid;
+  grid-template-columns: 180px 1fr 180px;
+  gap: 10px;
+}
+.git-live-grid label,
+.git-live-commit label,
+.git-account-manager section > label {
+  display: grid;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 10px;
+}
+.git-live-grid input,
+.git-live-grid select,
+.git-live-commit input,
+.git-account-manager input,
+.git-account-manager select {
+  min-height: 36px;
+  padding: 7px 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  background: var(--bg);
+  color: var(--text);
+}
+.git-live-actions code,
+.git-live-commit code {
+  color: var(--faint);
+}
+.git-live-commit label {
+  flex: 1;
+}
+.git-account-manager {
+  display: grid;
+  grid-template-columns: 210px minmax(420px, 1fr);
+  min-height: 440px;
+}
+.git-account-manager aside {
+  padding-right: 12px;
+  border-right: 1px solid var(--border);
+  display: grid;
+  align-content: start;
+  gap: 7px;
+}
+.git-account-manager aside button {
+  padding: 10px;
+  display: grid;
+  gap: 4px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+}
+.git-account-manager aside button.active {
+  border-color: var(--brand);
+  background: var(--surface-hover);
+}
+.git-account-manager aside small {
+  color: var(--faint);
+}
+.git-account-manager > section {
+  padding-left: 16px;
+  display: grid;
+  align-content: start;
+  gap: 12px;
+}
+.git-account-auth-row {
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-elevated);
+}
+.git-device-code {
+  padding: 12px 14px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  border: 1px solid color-mix(in srgb, var(--brand) 55%, var(--border));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--brand) 8%, var(--surface));
+}
+.git-device-code > div {
+  margin-right: auto;
+  display: grid;
+  gap: 5px;
+}
+.git-device-code small {
+  color: var(--muted);
+}
+.git-device-code strong {
+  color: var(--text-display);
+  font: 700 22px var(--font-mono);
+  letter-spacing: 0.12em;
+}
+.git-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.git-account-switcher {
+  min-height: 36px;
+  padding: 4px 4px 4px 11px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 10px;
+}
+.git-account-switcher select {
+  min-height: 26px;
+  max-width: 190px;
+  padding: 3px 24px 3px 7px;
+  border: 0;
+  border-left: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-display);
+  font-weight: 600;
+}
+@media (max-width: 1000px) {
+  .git-pair-picker,
+  .git-live-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+  .git-operation-grid label:last-child {
+    grid-column: 1 / -1;
+  }
+  .git-account-manager {
+    grid-template-columns: 1fr;
+  }
+  .git-account-manager aside {
+    padding: 0 0 12px;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .git-account-manager > section {
+    padding: 12px 0 0;
+  }
+}
+@media (max-width: 650px) {
+  .git-header-actions {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .git-account-switcher {
+    justify-content: space-between;
+  }
+  .git-pair-picker,
+  .git-live-grid {
+    grid-template-columns: 1fr;
+  }
+  .git-selected-pair-id {
+    grid-template-columns: 1fr auto;
+  }
+  .git-selected-pair-id > span {
+    grid-column: 1 / -1;
+  }
+  .git-operation-grid label:last-child {
+    grid-column: auto;
+  }
+  .git-live-heading,
+  .git-live-actions,
+  .git-live-commit,
+  .git-account-auth-row {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .git-live-heading > div,
+  .git-account-auth-row > div {
+    margin-right: 0;
+  }
+  .git-remote-setup-grid {
+    grid-template-columns: 1fr;
+  }
+}

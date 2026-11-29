@@ -1,0 +1,13 @@
+dist/
+src-tauri/dist/
+node_modules/
+src-tauri/target*/
+src-tauri/gen/
+*.tsbuildinfo
+pnpm-lock.yaml
+.todo/
+.v-cli/
+.ref/
+docs/
+CORE.md
+vibegui-system-design.html

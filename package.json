@@ -1,0 +1,62 @@
+{
+  "name": "vibehub",
+  "author": "LLM.ist",
+  "license": "Apache-2.0",
+  "repository": "https://github.com/v-cli/VibeHub",
+  "private": true,
+  "version": "0.2.0-alpha.6",
+  "type": "module",
+  "packageManager": "pnpm@11.20.0",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "lint": "eslint . --max-warnings 0",
+    "typecheck": "tsc -b --pretty false",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "security:fixtures": "node tests/scripts/scan-fixtures.mjs",
+    "licenses:check": "node tests/scripts/check-node-licenses.mjs",
+    "test:e2e": "node tests/scripts/run-core-e2e.mjs",
+    "check:frontend": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build && pnpm security:fixtures",
+    "check:rust": "node tests/scripts/run-rust.mjs quality",
+    "check:contracts": "vitest run tests/contract && node tests/scripts/run-rust.mjs contracts",
+    "check": "pnpm check:frontend && pnpm check:rust && pnpm check:contracts && pnpm licenses:check && pnpm test:e2e",
+    "icon:generate": "tauri icon public/app-icon.svg",
+    "release:checksums": "node scripts/release/verify-artifacts.mjs",
+    "release:bundle": "tauri build --ci",
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "@tanstack/react-query": "^5.101.4",
+    "@tanstack/react-router": "^1.170.27",
+    "@tauri-apps/api": "^2.11.1",
+    "@tauri-apps/plugin-dialog": "^2.7.2",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "zustand": "^5.0.15"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "@tauri-apps/cli": "^2.11.4",
+    "@testing-library/jest-dom": "^6.9.1",
+    "@testing-library/react": "^16.3.0",
+    "@types/node": "^24.10.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^5.1.0",
+    "eslint": "^9.39.5",
+    "jsdom": "^27.2.0",
+    "prettier": "^3.9.6",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.67.0",
+    "vite": "^7.2.2",
+    "vitest": "^4.0.9",
+    "yaml": "^2.9.0"
+  },
+  "engines": {
+    "node": "^22.20.0 || ^24.12.0 || >=25"
+  }
+}

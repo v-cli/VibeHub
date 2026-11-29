@@ -1,0 +1,34 @@
+.automation-policy {
+  display: grid;
+  gap: 1rem;
+  padding: 1.25rem;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+  max-width: 900px;
+}
+.automation-policy header {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  align-items: flex-start;
+}
+.automation-policy label {
+  display: grid;
+  gap: 0.45rem;
+}
+.automation-policy input:not([type="checkbox"]),
+.automation-policy select {
+  width: 100%;
+}
+.automation-boundaries {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+.automation-boundaries span {
+  padding: 0.45rem 0.65rem;
+  border-radius: 999px;
+  background: var(--surface-subtle);
+  font-size: 0.85rem;
+}

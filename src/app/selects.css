@@ -1,0 +1,101 @@
+/* Shared dropdown appearance. Keep native select semantics and page-specific
+   sizing, but override local visual rules so every menu uses the same control. */
+:root {
+  --select-radius: 8px;
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='m4 6 4 4 4-4' stroke='%239aa6c4' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
+:root[data-theme="light"] {
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='m4 6 4 4 4-4' stroke='%23525b6b' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
+select {
+  min-width: 0;
+  max-width: 100%;
+  min-height: 36px;
+  padding: 0 10px;
+}
+
+:root :is(select, .searchable-select-trigger) {
+  border: 1px solid var(--border-strong);
+  border-radius: var(--select-radius);
+  background-color: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease;
+}
+
+/* Explicitly suppress the platform bezel (including macOS WebKit). Reserve
+   space for the arrow even when a page supplies its own padding shorthand. */
+:root select:not([multiple]):not([size]),
+:root select[size="1"]:not([multiple]) {
+  -webkit-appearance: none;
+  appearance: none;
+  padding-right: 34px;
+  background-image: var(--select-chevron);
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  background-size: 16px 16px;
+  text-overflow: ellipsis;
+}
+
+:root :is(select, .searchable-select-trigger):hover:not(:disabled) {
+  border-color: var(--muted);
+  background-color: var(--surface-hover);
+}
+
+:root :is(select, .searchable-select-trigger):focus-visible,
+:root .searchable-select-trigger[aria-expanded="true"] {
+  border-color: var(--brand);
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+:root :is(select, .searchable-select-trigger):disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+select option,
+select optgroup {
+  background-color: var(--surface);
+  color: var(--text);
+}
+
+select option:disabled {
+  color: var(--faint);
+}
+
+.searchable-select-chevron {
+  width: 16px;
+  height: 16px;
+  background: var(--select-chevron) center / contain no-repeat;
+  /* The decorative text remains hidden from assistive technology. */
+  font-size: 0;
+}
+
+.searchable-select-trigger[aria-expanded="true"] .searchable-select-chevron {
+  transform: rotate(180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root :is(select, .searchable-select-trigger) {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  :root select:not([multiple]):not([size]),
+  :root select[size="1"]:not([multiple]) {
+    -webkit-appearance: auto;
+    appearance: auto;
+    background-image: none;
+  }
+
+  .searchable-select-chevron {
+    background: none;
+    font-size: inherit;
+  }
+}

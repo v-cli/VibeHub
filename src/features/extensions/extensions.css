@@ -1,0 +1,215 @@
+.extension-section {
+  margin-bottom: 18px;
+  padding: 22px;
+  display: grid;
+  gap: 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-panel);
+}
+.extension-section > header {
+  display: flex;
+  justify-content: space-between;
+  gap: 18px;
+  align-items: flex-start;
+}
+.extension-section > header h2 {
+  margin: 4px 0 0;
+}
+.extension-section > header p {
+  max-width: 520px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.6;
+}
+.plugin-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+}
+.plugin-card {
+  padding: 14px;
+  display: grid;
+  gap: 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.plugin-card > header {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+.plugin-card > header div {
+  display: grid;
+  gap: 4px;
+}
+.plugin-card > header span {
+  height: fit-content;
+  padding: 3px 6px;
+  border-radius: 5px;
+  background: var(--surface-hover);
+  color: var(--muted);
+  font: 9px var(--font-mono);
+}
+.plugin-card[data-trust="untrusted"] {
+  border-color: color-mix(in srgb, var(--attention) 45%, var(--border));
+}
+.plugin-card dl {
+  margin: 0;
+  display: grid;
+  gap: 5px;
+}
+.plugin-card dl div {
+  display: grid;
+  grid-template-columns: 85px 1fr;
+  gap: 8px;
+  font-size: 10px;
+}
+.plugin-card dt {
+  color: var(--faint);
+}
+.plugin-card dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.plugin-card p,
+.plugin-card small {
+  margin: 0;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.5;
+}
+.extension-section > label {
+  display: grid;
+  gap: 7px;
+  color: var(--muted);
+  font-size: 10px;
+}
+.extension-section input[type="text"],
+.extension-section > label input {
+  min-height: 40px;
+  padding: 0 11px;
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--text);
+  font: 11px var(--font-mono);
+}
+.vc-result {
+  padding: 14px;
+  display: grid;
+  gap: 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.vc-result > header {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.vc-result > header span {
+  color: var(--attention);
+  font: 10px var(--font-mono);
+  text-transform: uppercase;
+}
+.vc-result[data-risk="critical"] {
+  border-color: var(--danger);
+}
+.vc-result ul {
+  margin: 0;
+  padding-left: 20px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.source-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.source-toggles label {
+  padding: 7px 9px;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  color: var(--muted);
+  font: 10px var(--font-mono);
+}
+.privacy-boundary {
+  padding: 10px 12px;
+  border-left: 3px solid var(--safe);
+  background: color-mix(in srgb, var(--safe) 8%, var(--surface));
+  color: var(--muted);
+  font-size: 10px;
+}
+.search-results {
+  display: grid;
+  gap: 9px;
+}
+.search-results article {
+  padding: 12px;
+  display: grid;
+  gap: 7px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.search-results article header {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+}
+.search-results article header span {
+  padding: 3px 6px;
+  border-radius: 4px;
+  background: var(--surface-hover);
+  color: var(--snapshot);
+  font: 9px var(--font-mono);
+  text-transform: uppercase;
+}
+.search-results article[data-source="private"] header span {
+  color: var(--private);
+}
+.search-results article[data-source="git"] header span {
+  color: var(--git);
+}
+.search-results article[data-source="remote"] header span {
+  color: var(--remote);
+}
+.search-results article p,
+.search-results article small {
+  margin: 0;
+  color: var(--muted);
+  font-size: 10px;
+}
+.search-results article > code {
+  color: var(--faint);
+  overflow-wrap: anywhere;
+}
+.search-pagination {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+  align-items: center;
+}
+.search-pagination button {
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+}
+.search-pagination span {
+  color: var(--muted);
+  font: 10px var(--font-mono);
+}
+@media (max-width: 700px) {
+  .extension-section > header {
+    flex-direction: column;
+  }
+}
