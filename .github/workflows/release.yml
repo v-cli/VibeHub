@@ -73,7 +73,7 @@ jobs:
       - run: npm install --global pnpm@11.20.0
       - uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: 1.88.0
+          toolchain: 1.89.0
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri

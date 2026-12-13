@@ -12,7 +12,7 @@ Download the installer for your platform from [VibeHub Releases](https://github.
 
 ## Development
 
-Use Node.js 22.20 or later as specified in `package.json`, pnpm 11, Rust 1.88.0 as pinned by `rust-toolchain.toml`, and the Tauri 2 native build prerequisites for your platform. Desktop builds on macOS need the Xcode command-line tools; Windows needs the Visual Studio C++ Build Tools and Windows SDK.
+Use Node.js 22.20 or later as specified in `package.json`, pnpm 11, Rust 1.89.0 as pinned by `rust-toolchain.toml`, and the Tauri 2 native build prerequisites for your platform. Desktop builds on macOS need the Xcode command-line tools; Windows needs the Visual Studio C++ Build Tools and Windows SDK.
 
 ```sh
 pnpm install --frozen-lockfile
