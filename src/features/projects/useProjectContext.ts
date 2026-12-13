@@ -19,9 +19,11 @@ export function resolveProjectId(search: string) {
 }
 
 /** Persist only validated IDs; a failed lookup must never select another project. */
-export function useProjectContext() {
+export function useProjectContext({ routeOnly = false } = {}) {
   const location = useLocation();
-  const requestedId = resolveProjectId(location.searchStr);
+  const requestedId = routeOnly
+    ? (new URLSearchParams(location.searchStr).get("projectId") ?? "")
+    : resolveProjectId(location.searchStr);
   const query = useQuery({
     queryKey: queryKeys.projects.detail(requestedId),
     enabled: Boolean(requestedId),
@@ -35,6 +37,7 @@ export function useProjectContext() {
     (query.isError &&
       (query.error as unknown as ApiError).code === "NOT_FOUND");
   useEffect(() => {
+    if (routeOnly) return;
     if (invalid) {
       for (const storage of [sessionStorage, localStorage]) {
         if (storage.getItem(storageKey) === requestedId)
@@ -45,6 +48,6 @@ export function useProjectContext() {
     rememberProject(project.id);
     sessionStorage.setItem(storageKey, project.id);
     localStorage.setItem(storageKey, project.id);
-  }, [project, invalid, requestedId]);
+  }, [project, invalid, requestedId, routeOnly]);
   return { requestedId, project, query };
 }

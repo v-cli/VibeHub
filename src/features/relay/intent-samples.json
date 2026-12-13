@@ -1,0 +1,33 @@
+{
+  "identity": [
+    "account",
+    "push",
+    "fetch",
+    "账号",
+    "身份",
+    "帳號",
+    "アカウント",
+    "계정"
+  ],
+  "exclude": ["exclude", "排除", "除外", "제외"],
+  "catalog": [
+    "catalog",
+    "versions",
+    "版本目录",
+    "版本目錄",
+    "バージョン一覧",
+    "버전 목록"
+  ],
+  "archive": [
+    "snapshot",
+    "archive",
+    "快照",
+    "存档",
+    "存檔",
+    "スナップショット",
+    "스냅샷"
+  ],
+  "access": ["access", "grant", "授权", "授權", "許可", "권한"],
+  "risk": ["risk", "command", "风险", "風險", "リスク", "위험"],
+  "handoff": ["handoff", "交接", "引き継ぎ", "인계"]
+}

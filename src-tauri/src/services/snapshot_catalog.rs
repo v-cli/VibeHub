@@ -35,7 +35,8 @@ pub struct SnapshotRecord {
     pub file_count: Option<u64>,
     pub total_bytes: Option<u64>,
     pub store_label: String,
-    pub store_state: String,
+    pub store_state: ArchivePresence,
+    pub integrity: &'static str,
     pub hooks_enabled: bool,
     pub remote_state: String,
 }
@@ -47,10 +48,40 @@ pub struct SnapshotDetail {
     pub record: SnapshotRecord,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ArchivePresence {
+    Available,
+    Missing,
+    Unavailable,
+    InvalidReference,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum CatalogDiagnosis {
+    NotInitialized,
+    ConfigurationError {
+        message: String,
+    },
+    StoreMissing,
+    StoreUnavailable,
+    IndexMissing,
+    IndexUnavailable,
+    IndexInvalid {
+        message: String,
+    },
+    Ready {
+        present: usize,
+        missing: usize,
+        unavailable: usize,
+        invalid_reference: usize,
+    },
+}
+
 #[derive(Debug, Deserialize)]
 struct SnapshotStoreMetadata {
     project_id: String,
-    #[serde(default)]
     snapshots: Vec<SnapshotMetadata>,
 }
 
@@ -69,16 +100,14 @@ pub fn list(projects: &[Project], query: &SnapshotQuery) -> (Vec<SnapshotRecord>
     let mut records = Vec::new();
     let mut warnings = Vec::new();
     for project in projects.iter().filter(|project| eligible(project, query)) {
-        let (dir, store) = match load_store(Path::new(&project.path)) {
-            Ok(Some(store)) => store,
-            Ok(None) => continue,
-            Err(error) => {
+        let (dir, store) = match inspect_store(Path::new(&project.path)) {
+            Ok(store) => store,
+            Err(CatalogDiagnosis::NotInitialized) => continue,
+            Err(diagnosis) => {
+                let (code, issue) = diagnosis.error();
                 warnings.push(ApiWarning {
-                    code: "SNAPSHOT_PROJECT_UNAVAILABLE".to_owned(),
-                    message: format!(
-                        "Snapshots for project '{}' could not be loaded: {}",
-                        project.name, error.message
-                    ),
+                    code: code.into(),
+                    message: format!("{}: {}", project.name, issue.message),
                     details: None,
                 });
                 continue;
@@ -97,13 +126,8 @@ pub fn list(projects: &[Project], query: &SnapshotQuery) -> (Vec<SnapshotRecord>
 
 pub fn get(project: &Project, snapshot_id: &str) -> Result<SnapshotDetail, ApiError> {
     validate_snapshot_id(snapshot_id)?;
-    let (dir, store) = load_store(Path::new(&project.path))?.ok_or_else(|| {
-        error(
-            ErrorCode::NotFound,
-            "The project does not contain VibeVersion snapshot metadata.",
-            false,
-        )
-    })?;
+    let (dir, store) =
+        inspect_store(Path::new(&project.path)).map_err(|diagnosis| diagnosis.error().1)?;
     let snapshot = store
         .snapshots
         .iter()
@@ -112,6 +136,56 @@ pub fn get(project: &Project, snapshot_id: &str) -> Result<SnapshotDetail, ApiEr
     Ok(SnapshotDetail {
         record: record(project, snapshot, &dir),
     })
+}
+
+pub(crate) struct ExpectedSave<'a> {
+    pub archive: &'a Path,
+    pub tag: &'a str,
+    pub message: &'a str,
+    pub files: u64,
+    pub bytes: u64,
+}
+
+/// Cross-check the reviewed ZIP's presence, exact index entry and current marker.
+/// VV verifies ZIP contents before publication; Hub does not extract or rehash it.
+pub(crate) fn verify_saved(project: &Path, expect: ExpectedSave<'_>) -> bool {
+    use std::io::Read;
+    let Ok((dir, index)) = inspect_store(project) else {
+        return false;
+    };
+    let Some(item) = index.snapshots.iter().find(|row| row.id == expect.tag) else {
+        return false;
+    };
+    if snapshot_state(&dir, item) != ArchivePresence::Available
+        || dir.join(&item.archive_name) != expect.archive
+        || item.description.as_deref() != Some(expect.message)
+        || item.file_count != expect.files
+        || item.total_size_bytes != expect.bytes
+    {
+        return false;
+    }
+    let marker = project.join("VERSION");
+    let mut options = fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    if !fs::symlink_metadata(&marker).is_ok_and(|m| ordinary_file(&m)) {
+        return false;
+    }
+    let Ok(file) = options.open(marker) else {
+        return false;
+    };
+    let mut value = Vec::new();
+    let expected = format!("{}\n", expect.tag);
+    file.metadata().is_ok_and(|m| ordinary_file(&m))
+        && file
+            .take(expected.len() as u64 + 1)
+            .read_to_end(&mut value)
+            .is_ok()
+        && value == expected.as_bytes()
 }
 
 fn eligible(project: &Project, query: &SnapshotQuery) -> bool {
@@ -173,20 +247,42 @@ fn record(project: &Project, snapshot: &SnapshotMetadata, dir: &Path) -> Snapsho
         total_bytes: Some(snapshot.total_size_bytes),
         store_label: "External ZIP archive (not verified)".to_owned(),
         store_state,
+        integrity: "not_checked",
         hooks_enabled: false,
         remote_state: remote_state(project),
     }
 }
 
-fn snapshot_state(dir: &Path, snapshot: &SnapshotMetadata) -> String {
+fn snapshot_state(dir: &Path, snapshot: &SnapshotMetadata) -> ArchivePresence {
     if !safe_filename(&snapshot.archive_name) || !snapshot.archive_name.ends_with(".zip") {
-        return "damaged".to_owned();
+        return ArchivePresence::InvalidReference;
     }
-    if fs::symlink_metadata(dir.join(&snapshot.archive_name)).is_ok_and(|m| m.file_type().is_file())
-    {
-        "available".to_owned()
-    } else {
-        "missing".to_owned()
+    match fs::symlink_metadata(dir.join(&snapshot.archive_name)) {
+        Ok(metadata) if ordinary_file(&metadata) => ArchivePresence::Available,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => ArchivePresence::Missing,
+        _ => ArchivePresence::Unavailable,
+    }
+}
+
+pub fn diagnose(project: &Project) -> CatalogDiagnosis {
+    let (dir, store) = match inspect_store(Path::new(&project.path)) {
+        Ok(store) => store,
+        Err(diagnosis) => return diagnosis,
+    };
+    let (mut present, mut missing, mut unavailable, mut invalid_reference) = (0, 0, 0, 0);
+    for snapshot in &store.snapshots {
+        match snapshot_state(&dir, snapshot) {
+            ArchivePresence::Available => present += 1,
+            ArchivePresence::Missing => missing += 1,
+            ArchivePresence::Unavailable => unavailable += 1,
+            ArchivePresence::InvalidReference => invalid_reference += 1,
+        }
+    }
+    CatalogDiagnosis::Ready {
+        present,
+        missing,
+        unavailable,
+        invalid_reference,
     }
 }
 
@@ -201,54 +297,118 @@ fn remote_state(project: &Project) -> String {
         .to_owned()
 }
 
-fn load_store(project: &Path) -> Result<Option<(PathBuf, SnapshotStoreMetadata)>, ApiError> {
-    let Some((dir, project_id)) = archive_store(project)? else {
-        return Ok(None);
-    };
+impl CatalogDiagnosis {
+    fn error(&self) -> (&'static str, ApiError) {
+        use CatalogDiagnosis::*;
+        let (key, code, message) = match self {
+            NotInitialized => ("VV_NOT_INITIALIZED", ErrorCode::NotFound, "No VibeVersion project identity was found."),
+            ConfigurationError { message } => ("VV_CONFIGURATION_ERROR", ErrorCode::SecurityBlocked, message.as_str()),
+            StoreMissing => ("VV_STORE_MISSING", ErrorCode::NotFound, "The configured archive folder was not found. Check the archive location or whether the drive is mounted."),
+            StoreUnavailable => ("VV_STORE_UNAVAILABLE", ErrorCode::IoError, "The configured archive folder is not accessible as an ordinary directory."),
+            IndexMissing => ("VV_INDEX_MISSING", ErrorCode::NotFound, "The index is missing; archives may still exist. After checking the location, use `vv list --rescan` explicitly in the CLI."),
+            IndexUnavailable => ("VV_INDEX_UNAVAILABLE", ErrorCode::IoError, "The archive index is not accessible as an ordinary file."),
+            IndexInvalid { message } => ("VV_INDEX_INVALID", ErrorCode::MalformedOutput, message.as_str()),
+            Ready { .. } => unreachable!("ready catalog is not an error"),
+        };
+        (key, error(code, message, false))
+    }
+}
+
+fn inspect_store(project: &Path) -> Result<(PathBuf, SnapshotStoreMetadata), CatalogDiagnosis> {
+    use CatalogDiagnosis::*;
+    let (dir, project_id) = archive_store(project)
+        .map_err(|err| ConfigurationError {
+            message: err.message,
+        })?
+        .ok_or(NotInitialized)?;
+    match fs::symlink_metadata(&dir) {
+        Ok(meta) if meta.is_dir() && !link_like(&meta) => {}
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Err(StoreMissing),
+        _ => return Err(StoreUnavailable),
+    }
     let path = dir.join("index.json");
-    if !path.is_file() {
-        return Err(error(
-            ErrorCode::NotFound,
-            "External archive index is missing; run `vv list --rescan` in the project.",
-            false,
-        ));
+    match fs::symlink_metadata(&path) {
+        Ok(meta) if ordinary_file(&meta) => {}
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Err(IndexMissing),
+        _ => return Err(IndexUnavailable),
     }
-    let metadata = fs::metadata(&path).map_err(|_| io_error())?;
-    if metadata.len() > MAX_METADATA_BYTES {
-        return Err(error(
-            ErrorCode::OutputLimitExceeded,
-            "Snapshot metadata exceeded the safe read limit.",
-            false,
-        ));
-    }
-    let store: SnapshotStoreMetadata =
-        serde_json::from_value(bounded_json(&path)?).map_err(|_| {
-            error(
-                ErrorCode::MalformedOutput,
-                "VibeVersion snapshot metadata is malformed.",
-                false,
-            )
-        })?;
+    let index = bounded_json(&path).map_err(|err| {
+        if matches!(
+            err.code,
+            ErrorCode::MalformedOutput | ErrorCode::OutputLimitExceeded
+        ) {
+            IndexInvalid {
+                message: "The archive index is malformed or exceeds the safe read limit.".into(),
+            }
+        } else {
+            IndexUnavailable
+        }
+    })?;
+    let store: SnapshotStoreMetadata = serde_json::from_value(index).map_err(|_| IndexInvalid {
+        message: "The archive index does not match the supported metadata format.".into(),
+    })?;
     if store.project_id != project_id {
-        return Err(error(
-            ErrorCode::MalformedOutput,
-            "Archive index belongs to another project.",
-            false,
-        ));
+        return Err(IndexInvalid {
+            message: "The archive index belongs to another project.".into(),
+        });
     }
-    Ok(Some((dir, store)))
+    let mut ids = std::collections::HashSet::new();
+    if store
+        .snapshots
+        .iter()
+        .any(|s| validate_snapshot_id(&s.id).is_err() || !ids.insert(s.id.as_str()))
+    {
+        return Err(IndexInvalid {
+            message: "The archive index has invalid or duplicate snapshot IDs.".into(),
+        });
+    }
+    Ok((dir, store))
 }
 
 fn safe_filename(name: &str) -> bool {
     !name.is_empty() && name != "." && name != ".." && !name.contains(['/', '\\', ':', '\0'])
 }
 
+fn link_like(metadata: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const REPARSE_POINT: u32 = 0x400;
+        metadata.file_attributes() & REPARSE_POINT != 0
+    }
+    #[cfg(not(windows))]
+    {
+        metadata.file_type().is_symlink()
+    }
+}
+
+fn ordinary_file(metadata: &fs::Metadata) -> bool {
+    metadata.is_file() && !link_like(metadata)
+}
+
 fn bounded_json(path: &Path) -> Result<serde_json::Value, ApiError> {
     use std::io::Read;
+    if !fs::symlink_metadata(path).is_ok_and(|meta| ordinary_file(&meta)) {
+        return Err(io_error());
+    }
+    let mut options = fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.custom_flags(0x0020_0000); // FILE_FLAG_OPEN_REPARSE_POINT
+    }
+    let file = options.open(path).map_err(|_| io_error())?;
+    if !ordinary_file(&file.metadata().map_err(|_| io_error())?) {
+        return Err(io_error());
+    }
     let mut bytes = Vec::new();
-    fs::File::open(path)
-        .map_err(|_| io_error())?
-        .take(MAX_METADATA_BYTES + 1)
+    file.take(MAX_METADATA_BYTES + 1)
         .read_to_end(&mut bytes)
         .map_err(|_| io_error())?;
     if bytes.len() as u64 > MAX_METADATA_BYTES {
@@ -269,9 +429,24 @@ fn bounded_json(path: &Path) -> Result<serde_json::Value, ApiError> {
 
 /// Same root precedence as vv: environment, project, global, system Documents.
 fn archive_store(project: &Path) -> Result<Option<(PathBuf, String)>, ApiError> {
+    for relative in [".v-cli", ".v-cli/vv"] {
+        match fs::symlink_metadata(project.join(relative)) {
+            Ok(meta) if meta.is_dir() && !link_like(&meta) => {}
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            _ => {
+                return Err(error(
+                    ErrorCode::SecurityBlocked,
+                    "VV project metadata must be in ordinary directories.",
+                    false,
+                ))
+            }
+        }
+    }
     let identity_path = project.join(".v-cli/vv/project.json");
-    if !identity_path.exists() {
-        return Ok(None);
+    match fs::symlink_metadata(&identity_path) {
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Ok(meta) if ordinary_file(&meta) => {}
+        _ => return Err(io_error()),
     }
     let identity = bounded_json(&identity_path)?;
     let id = identity["project_id"]
@@ -289,8 +464,10 @@ fn archive_store(project: &Path) -> Result<Option<(PathBuf, String)>, ApiError> 
             )
         })?;
     let setting = |path: PathBuf| -> Result<Option<PathBuf>, ApiError> {
-        if !path.exists() {
-            return Ok(None);
+        match fs::symlink_metadata(&path) {
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Ok(meta) if ordinary_file(&meta) => {}
+            _ => return Err(io_error()),
         }
         Ok(bounded_json(&path)?["local_backup_path"]
             .as_str()
@@ -321,12 +498,10 @@ fn archive_store(project: &Path) -> Result<Option<(PathBuf, String)>, ApiError> 
     let root = fs::canonicalize(&root).unwrap_or(root);
     let canonical_project = fs::canonicalize(project).map_err(|_| io_error())?;
     let dir = root.join(folder);
-    if root.starts_with(canonical_project)
-        || fs::symlink_metadata(&dir).is_ok_and(|m| m.file_type().is_symlink())
-    {
+    if root.starts_with(canonical_project) {
         return Err(error(
             ErrorCode::SecurityBlocked,
-            "vv archive folder must be external and must not be a symlink.",
+            "The VV archive location must be outside the project.",
             false,
         ));
     }
@@ -419,19 +594,47 @@ mod tests {
         // Catalog only checks presence; it must not claim integrity verification.
         fs::write(store.join("two.zip"), "not opened by the catalog").unwrap();
         let project = project(dir.path());
+        assert!(matches!(
+            diagnose(&project),
+            CatalogDiagnosis::Ready {
+                present: 1,
+                missing: 1,
+                unavailable: 0,
+                invalid_reference: 0
+            }
+        ));
         let (records, warnings) = list(std::slice::from_ref(&project), &SnapshotQuery::default());
         assert!(warnings.is_empty());
         assert_eq!(records.len(), 2);
         assert_eq!(records[0].id, "two");
-        assert_eq!(records[0].store_state, "available");
+        assert_eq!(records[0].store_state, ArchivePresence::Available);
+        assert_eq!(records[0].integrity, "not_checked");
         let detail = get(&project, "two").unwrap();
         assert_eq!(detail.record.id, "two");
         assert!(!serde_json::to_string(&detail)
             .unwrap()
             .contains("index.json"));
-        assert_eq!(records[1].store_state, "missing");
+        assert_eq!(records[1].store_state, ArchivePresence::Missing);
         assert!(!metadata.join("versions.json").exists());
         assert!(detail.record.store_label.contains("not verified"));
+        let archive = store.join("two.zip");
+        let verify = || {
+            verify_saved(
+                dir.path(),
+                ExpectedSave {
+                    archive: &archive,
+                    tag: "two",
+                    message: "release",
+                    files: 2,
+                    bytes: 20,
+                },
+            )
+        };
+        assert!(!verify());
+        fs::write(dir.path().join("VERSION"), "two\n").unwrap();
+        assert!(verify());
+        fs::write(dir.path().join("VERSION"), "changed elsewhere\n").unwrap();
+        assert!(!verify());
 
         let mut index = bounded_json(&store.join("index.json")).unwrap();
         index["snapshots"][0]["archive_name"] = json!("../../private.zip");
@@ -440,7 +643,10 @@ mod tests {
             serde_json::to_vec(&index).unwrap(),
         )
         .unwrap();
-        assert_eq!(get(&project, "one").unwrap().record.store_state, "damaged");
+        assert_eq!(
+            get(&project, "one").unwrap().record.store_state,
+            ArchivePresence::InvalidReference
+        );
 
         index["project_id"] = json!("another-project");
         fs::write(
@@ -451,11 +657,33 @@ mod tests {
         let (records, warnings) = list(std::slice::from_ref(&project), &SnapshotQuery::default());
         assert!(records.is_empty());
         assert_eq!(warnings.len(), 1);
+        assert_eq!(warnings[0].code, "VV_INDEX_INVALID");
+        assert!(matches!(
+            diagnose(&project),
+            CatalogDiagnosis::IndexInvalid { .. }
+        ));
 
         fs::remove_file(store.join("index.json")).unwrap();
+        assert!(matches!(diagnose(&project), CatalogDiagnosis::IndexMissing));
         let (records, warnings) = list(std::slice::from_ref(&project), &SnapshotQuery::default());
         assert!(records.is_empty());
         assert!(warnings[0].message.contains("vv list --rescan"));
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(store.join("two.zip"), store.join("index.json")).unwrap();
+            assert!(matches!(
+                diagnose(&project),
+                CatalogDiagnosis::IndexUnavailable
+            ));
+            fs::remove_file(store.join("index.json")).unwrap();
+        }
+        fs::rename(&store, archive_root.path().join("elsewhere")).unwrap();
+        assert!(matches!(diagnose(&project), CatalogDiagnosis::StoreMissing));
+        fs::remove_file(metadata.join("project.json")).unwrap();
+        assert!(matches!(
+            diagnose(&project),
+            CatalogDiagnosis::NotInitialized
+        ));
         assert!(validate_snapshot_id("Édition 1").is_ok());
     }
 }

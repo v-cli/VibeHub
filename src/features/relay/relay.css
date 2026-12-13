@@ -1,0 +1,222 @@
+.relay-page {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  container-type: inline-size;
+  overflow-wrap: anywhere;
+}
+.relay-page h1,
+.relay-page h2,
+.relay-page h3,
+.relay-page h4,
+.relay-page p {
+  margin: 0 0 8px;
+}
+.relay-page button,
+.relay-page .relay-primary,
+.relay-page select,
+.relay-page input,
+.relay-page textarea {
+  color: var(--text);
+  background: var(--surface-soft);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 6px 10px;
+}
+.relay-page button,
+.relay-page .relay-primary {
+  cursor: pointer;
+}
+.relay-page button:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+.relay-page button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+.relay-page button[aria-pressed="true"] {
+  border-color: var(--brand);
+  background: var(--brand-tint);
+}
+.relay-page :focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 3px;
+}
+.relay-page .relay-primary {
+  background: #3de87a;
+  color: #0a2113;
+  border-color: #3de87a;
+  font-weight: 650;
+  text-decoration: none;
+}
+.relay-page .relay-primary:hover:not(:disabled) {
+  background: #82f3aa;
+}
+.relay-header,
+.relay-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.relay-header {
+  justify-content: space-between;
+}
+.relay-header h1 {
+  font-size: 30px;
+}
+.relay-kicker {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.11em;
+  color: var(--muted);
+}
+.relay-panel,
+.relay-pass {
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 14px;
+  min-width: 0;
+}
+.relay-pass {
+  background: #151e23;
+  color: #f0f6f2;
+  border-color: #334941;
+  padding: 18px;
+}
+.relay-pass .relay-kicker {
+  color: #c0d5cb;
+}
+.relay-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(190px, 0.38fr);
+  align-items: start;
+  gap: 12px;
+}
+.relay-main,
+.relay-review {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+}
+.relay-review:empty {
+  display: none;
+}
+.relay-boundaries {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.relay-boundary {
+  border-inline-start: 3px solid var(--private);
+}
+.relay-boundary:nth-child(2) {
+  border-inline-start-color: var(--git);
+}
+.relay-boundary:nth-child(3) {
+  border-inline-start-color: var(--snapshot);
+}
+.relay-boundary:nth-child(4) {
+  border-inline-start-color: var(--remote);
+}
+.relay-boundary code {
+  display: block;
+  margin-bottom: 8px;
+}
+.relay-field {
+  display: grid;
+  gap: 5px;
+  margin-block: 8px;
+  max-width: 32rem;
+}
+.relay-assistant textarea {
+  resize: vertical;
+  min-height: 65px;
+  font: inherit;
+}
+.relay-assistant small,
+.relay-directory small {
+  display: block;
+  margin-top: 8px;
+}
+.relay-assistant > button:first-child {
+  width: 100%;
+  margin-bottom: 8px;
+}
+.relay-list {
+  display: grid;
+  gap: 6px;
+  list-style: none;
+  padding: 0;
+}
+.relay-list > li {
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.relay-list pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 6px 0 0;
+}
+.relay-split {
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1fr);
+  gap: 12px;
+}
+.relay-detail {
+  min-width: 0;
+  padding: 8px;
+}
+.relay-directory button {
+  display: block;
+  text-align: start;
+  width: 100%;
+}
+.relay-readout,
+.relay-approval {
+  margin-top: 10px;
+  padding: 10px;
+  border-inline-start: 3px solid var(--git);
+  background: var(--surface-soft);
+}
+.relay-page details > summary {
+  margin-bottom: 6px;
+  cursor: pointer;
+}
+.relay-page details:not([open]) > summary {
+  margin-bottom: 0;
+}
+.relay-find {
+  width: min(90vw, 680px);
+  max-height: 85vh;
+  overflow: auto;
+  margin: auto;
+}
+.relay-find:not([open]) {
+  display: none;
+}
+.relay-find::backdrop {
+  background: #0009;
+}
+@container (max-width: 780px) {
+  .relay-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .relay-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .relay-split.has-detail > .relay-directory {
+    display: none;
+  }
+}
+@container (max-width: 430px) {
+  .relay-boundaries {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

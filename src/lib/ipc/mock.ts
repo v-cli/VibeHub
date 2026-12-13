@@ -876,6 +876,85 @@ async function pause() {
 }
 
 export const mockIpc: IpcApi = {
+  relay: {
+    read: async () =>
+      failure("PROTOCOL_MISMATCH", "Relay desktop reads require Tauri"),
+    handoff: async () =>
+      failure("PROTOCOL_MISMATCH", "Reviewed handoff requires Tauri"),
+    author: async () =>
+      failure("PROTOCOL_MISMATCH", "Reviewed authors require Tauri"),
+    route: async () =>
+      failure("PROTOCOL_MISMATCH", "Reviewed routes require Tauri"),
+    accountRemoval: async () =>
+      failure("PROTOCOL_MISMATCH", "Reviewed account removal requires Tauri"),
+    accountSave: async () =>
+      failure("PROTOCOL_MISMATCH", "Reviewed account saves require Tauri"),
+  },
+  acf: {
+    status: async () =>
+      failure(
+        "DEPENDENCY_MISSING",
+        "ACF inspection requires the desktop backend.",
+      ),
+    explain: async () =>
+      failure(
+        "DEPENDENCY_MISSING",
+        "ACF inspection requires the desktop backend.",
+      ),
+  },
+  proposals: {
+    draft: async () =>
+      success({
+        kind: "clarify",
+        message: "Offline proposals require the desktop backend.",
+      }),
+  },
+  localTools: {
+    list: async () =>
+      success({ supported: false, directory: "", issues: [], tools: [] }),
+    enable: async () =>
+      failure(
+        "SECURITY_BLOCKED",
+        "Local CLI requires the Linux desktop backend",
+      ),
+    disable: async () =>
+      failure(
+        "SECURITY_BLOCKED",
+        "Local CLI requires the Linux desktop backend",
+      ),
+    pickAndRun: async () =>
+      failure(
+        "SECURITY_BLOCKED",
+        "Local CLI requires the Linux desktop backend",
+      ),
+  },
+  workbench: {
+    prepareRelayExclude: async () =>
+      failure("PROTOCOL_MISMATCH", "Relay exclusion requires Tauri"),
+    prepareVrExclude: async () =>
+      failure(
+        "PROTOCOL_MISMATCH",
+        "VR profile editing requires the desktop backend",
+      ),
+    discardVrExclude: async () => success(false),
+    applyVrExclude: async () =>
+      failure(
+        "PROTOCOL_MISMATCH",
+        "VR profile editing requires the desktop backend",
+      ),
+    listVrProfiles: async () =>
+      failure("PROTOCOL_MISMATCH", "VR profiles require the desktop backend"),
+    previewVrExclude: async () =>
+      failure(
+        "PROTOCOL_MISMATCH",
+        "VR rule preview requires the desktop backend",
+      ),
+    read: async () =>
+      failure(
+        "PROTOCOL_MISMATCH",
+        "VR pair listing requires the desktop backend",
+      ),
+  },
   safetySnapshots: {
     async verify() {
       return failure(
@@ -1732,6 +1811,11 @@ export const mockIpc: IpcApi = {
       failure("NOT_FOUND", "No mock automation definition to run"),
   },
   vibeRemote: {
+    diagnoseLocalIdentity: async () =>
+      failure(
+        "PROTOCOL_MISMATCH",
+        "VR identity diagnostics require the desktop backend",
+      ),
     async core() {
       return failure(
         "PROTOCOL_MISMATCH",
@@ -2009,58 +2093,11 @@ export const mockIpc: IpcApi = {
       await pause();
       return success(structuredClone(initialPlugins));
     },
-    async explainCommand(input) {
-      await pause();
-      if (!input.command.trim())
-        return failure("INVALID_ARGUMENT", "Command is required");
-      if (
-        input.providerKeyReference &&
-        !input.providerKeyReference.startsWith("keyring://")
-      )
-        return failure(
-          "SECURITY_BLOCKED",
-          "Provider keys must use a Keyring reference",
-        );
-      const destructive =
-        /(^|\s)(rm\s+-rf|reset\s+--hard|clean\s+-fd|drop|force)(\s|$)/i.test(
-          input.command,
-        );
-      const remote = /(^|\s)(push|publish|deploy)(\s|$)/i.test(input.command);
-      const risk = destructive
-        ? ("critical" as const)
-        : remote
-          ? ("high" as const)
-          : ("low" as const);
-      return success({
-        summary: destructive
-          ? "This command can permanently remove local data."
-          : remote
-            ? "This command changes a remote target."
-            : "This command appears read-only or locally reversible.",
-        explanation: [
-          "Parsed as argv for explanation only.",
-          "No executable was started and no shell was invoked.",
-        ],
-        risk,
-        impact: destructive
-          ? ["Working tree files", "Uncommitted changes"]
-          : remote
-            ? ["Remote repository", "Selected Git identity"]
-            : ["Local metadata only"],
-        alternatives: destructive
-          ? [
-              {
-                command: "git status --short",
-                reason: "Inspect changes before any destructive cleanup.",
-                risk: "low" as const,
-              },
-            ]
-          : [],
-        generatedCommand: destructive ? "git status --short" : input.command,
-        requiresPreview: true as const,
-        providerKeyReference: input.providerKeyReference ?? null,
-      });
-    },
+    analyzeCommand: async () =>
+      failure(
+        "DEPENDENCY_MISSING",
+        "Offline VC analysis requires the desktop backend.",
+      ),
     async search(input) {
       await pause();
       if (!input.query.trim())
@@ -2096,6 +2133,23 @@ export const mockIpc: IpcApi = {
     },
   },
   snapshots: {
+    diagnose: async () => success({ state: "not_initialized" }),
+    reviewSave: async () =>
+      failure(
+        "DEPENDENCY_MISSING",
+        "Reviewed VV save requires the desktop backend",
+      ),
+    applySave: async () =>
+      failure(
+        "DEPENDENCY_MISSING",
+        "Reviewed VV save requires the desktop backend",
+      ),
+    discardSave: async () => success(false),
+    previewSave: async () =>
+      failure(
+        "DEPENDENCY_MISSING",
+        "VV save preview requires the desktop backend",
+      ),
     async list(query) {
       await pause();
       const rows: SnapshotRecord[] = snapshotDetails.filter((item) => {

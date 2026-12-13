@@ -29,4 +29,6 @@ pub use traits::{
 };
 
 #[cfg(test)]
+mod migration_rehearsal;
+#[cfg(test)]
 mod tests;

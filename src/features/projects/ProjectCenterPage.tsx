@@ -9,6 +9,7 @@ import { unwrapResult } from "../../lib/ipc/result";
 import { queryKeys } from "../../lib/query/keys";
 import type { ProjectPair } from "../../types/contracts";
 import { useProjectContext } from "./useProjectContext";
+import { AcfContextPanel } from "./AcfContextPanel";
 
 function Relationship({ pair }: { pair: ProjectPair }) {
   const { t } = useI18n();
@@ -140,6 +141,9 @@ export function ProjectCenterPage() {
               {t("snapshots")}
             </Link>
           </section>
+          {project.status === "ready" && (
+            <AcfContextPanel key={project.id} projectId={project.id} />
+          )}
           <section aria-label={t("center.relationships")}>
             <h2>{t("center.relationships")}</h2>
             <p>{t("center.boundaries")}</p>

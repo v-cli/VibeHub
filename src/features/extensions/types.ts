@@ -41,25 +41,13 @@ export interface PluginInfo {
 }
 
 export type VcRisk = "low" | "medium" | "high" | "critical";
-export interface VcExplainRequest {
-  command: string;
-  projectId?: string;
-  providerKeyReference?: string;
-}
-export interface VcAlternative {
-  command: string;
-  reason: string;
-  risk: VcRisk;
-}
-export interface VcExplanation {
+export interface VcAssessment {
   summary: string;
-  explanation: string[];
   risk: VcRisk;
   impact: string[];
-  alternatives: VcAlternative[];
-  generatedCommand: string | null;
-  requiresPreview: true;
-  providerKeyReference: string | null;
+  alternatives: [];
+  source: "local_heuristic";
+  executed: false;
 }
 
 export type SearchSourceType = "private" | "git" | "snapshot" | "remote";

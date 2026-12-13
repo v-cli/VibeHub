@@ -23,7 +23,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tokio::{
-    io::{AsyncRead, AsyncReadExt},
+    io::{AsyncRead, AsyncReadExt, AsyncWriteExt},
     process::Command,
     sync::{mpsc, Notify},
 };
@@ -80,6 +80,7 @@ impl CancellationToken {
 pub struct ProcessRequest {
     pub executable: PathBuf,
     pub args: Vec<OsString>,
+    pub stdin_bytes: Option<Vec<u8>>,
     pub cwd: Option<PathBuf>,
     pub env_allowlist: BTreeMap<OsString, OsString>,
     pub request_id: Uuid,
@@ -97,6 +98,7 @@ impl ProcessRequest {
         Self {
             executable,
             args: Vec::new(),
+            stdin_bytes: None,
             cwd: None,
             env_allowlist: BTreeMap::new(),
             request_id,
@@ -271,11 +273,25 @@ impl TokioProcessRunner {
             request_id: request.request_id,
         };
 
+        if request
+            .stdin_bytes
+            .as_ref()
+            .is_some_and(|bytes| bytes.len() > 1024 * 1024)
+        {
+            return Err(ProcessRunnerError::before_spawn(
+                ErrorCode::InvalidArgument,
+                "stdin input exceeds its byte limit",
+            ));
+        }
         let started_at_ms = unix_time_ms();
         let mut command = Command::new(executable);
         command
             .args(&request.args)
-            .stdin(Stdio::null())
+            .stdin(if request.stdin_bytes.is_some() {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            })
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true)
@@ -307,6 +323,21 @@ impl TokioProcessRunner {
             }
         };
 
+        let stdin_task = match request.stdin_bytes {
+            Some(bytes) => {
+                let mut stdin = child.stdin.take().ok_or_else(|| {
+                    ProcessRunnerError::before_spawn(
+                        ErrorCode::IoError,
+                        "stdin pipe was unavailable",
+                    )
+                })?;
+                Some(tokio::spawn(async move {
+                    stdin.write_all(&bytes).await?;
+                    stdin.shutdown().await
+                }))
+            }
+            None => None,
+        };
         let stdout = child.stdout.take().ok_or_else(|| {
             ProcessRunnerError::before_spawn(ErrorCode::IoError, "stdout pipe was unavailable")
         })?;
@@ -400,6 +431,11 @@ impl TokioProcessRunner {
             warnings,
         };
 
+        if timed_out || cancelled || limit_exceeded.is_some() || output.truncated {
+            if let Some(task) = &stdin_task {
+                task.abort();
+            }
+        }
         if timed_out {
             return Err(ProcessRunnerError::with_output(
                 ErrorCode::ProcessTimeout,
@@ -422,6 +458,20 @@ impl TokioProcessRunner {
             ));
         }
 
+        if let Some(mut task) = stdin_task {
+            let input_ok = matches!(
+                tokio::time::timeout(Duration::from_secs(1), &mut task).await,
+                Ok(Ok(Ok(())))
+            );
+            task.abort();
+            if status.success() && !input_ok {
+                return Err(ProcessRunnerError::with_output(
+                    ErrorCode::IoError,
+                    "stdin input was not fully delivered",
+                    output,
+                ));
+            }
+        }
         match request.stream_mode {
             StreamMode::Json => match serde_json::from_slice(&output.stdout) {
                 Ok(value) => output.json = Some(value),

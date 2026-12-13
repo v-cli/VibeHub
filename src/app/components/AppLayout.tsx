@@ -6,11 +6,17 @@ import { ipc } from "../../lib/ipc";
 import { unwrapResult } from "../../lib/ipc/result";
 import { version as appVersion } from "../../../package.json";
 import { useUiStore } from "../../store/uiStore";
+import { RelaySessionProvider } from "../../features/relay/RelaySession";
 
 const icons: Record<string, ReactNode> = {
   dashboard: (
     <svg viewBox="0 0 24 24" aria-hidden="true">
       <path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z" />
+    </svg>
+  ),
+  relay: (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M3 8h16m-4-4 4 4-4 4M21 16H5m4-4-4 4 4 4" />
     </svg>
   ),
   workspaces: (
@@ -166,7 +172,7 @@ export function AppLayout() {
   const routeGroup = groupForPath(pathname);
   const navigationConfig = useQuery({
     queryKey: ["navigation", "configuration-state"],
-    enabled: routeGroup === null,
+    enabled: routeGroup === null && pathname.replace(/\/+$/, "") !== "/relay",
     queryFn: async () => {
       const [workspaceResult, visibleProjectResult, hiddenProjectResult] =
         await Promise.all([
@@ -226,6 +232,20 @@ export function AppLayout() {
               {directNavItems.dashboard.icon}
             </span>
             <span className="nav-label">{directNavItems.dashboard.label}</span>
+          </Link>
+          <Link
+            to="/relay"
+            aria-label="Relay"
+            title="Relay"
+            data-tooltip="Relay"
+            className="nav-item nav-item-direct"
+            activeProps={{ className: "nav-item nav-item-direct active" }}
+            activeOptions={{ exact: true }}
+          >
+            <span className="nav-icon" aria-hidden="true">
+              {icons.relay}
+            </span>
+            <span className="nav-label">Relay</span>
           </Link>
           {navGroups.map((group) => {
             const expanded = expandedGroup === group.id;
@@ -306,7 +326,9 @@ export function AppLayout() {
         </div>
       </aside>
       <main className="main-content">
-        <Outlet />
+        <RelaySessionProvider>
+          <Outlet />
+        </RelaySessionProvider>
       </main>
     </div>
   );

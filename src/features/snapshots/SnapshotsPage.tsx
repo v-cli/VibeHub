@@ -5,6 +5,8 @@ import { useProjectContext } from "../projects/useProjectContext";
 import { useSyncContext } from "../sync/useSyncContext";
 import { Page } from "../../app/pages/DashboardPage";
 import { SafetySnapshotsPanel } from "./SafetySnapshotsPanel";
+import { archiveStatus, VvCatalogStatus } from "./VvCatalogStatus";
+import { VvSavePreviewPanel } from "./VvSavePreviewPanel";
 import { useI18n } from "../../lib/i18n/I18nProvider";
 import {
   Dialog,
@@ -399,7 +401,8 @@ function SnapshotBrowser({
   const snapshots = useQuery({
     queryKey: queryKeys.snapshots.list(query),
     queryFn: async () => {
-      return unwrapResult(await ipc.snapshots.list(query));
+      const result = await ipc.snapshots.list(query);
+      return { rows: unwrapResult(result), warnings: result.warnings };
     },
   });
   const detail = useQuery({
@@ -407,7 +410,10 @@ function SnapshotBrowser({
       selected?.projectId ?? "",
       selected?.id ?? "",
     ),
-    enabled: !!selected && selected.storeState === "available",
+    enabled:
+      !!selected &&
+      (selected.integrity === "not_checked" ||
+        selected.storeState === "available"),
     queryFn: async () => {
       return unwrapResult(
         await ipc.snapshots.get(selected!.projectId, selected!.id),
@@ -423,10 +429,12 @@ function SnapshotBrowser({
     onSuccess: setRestorePlan,
   });
   const projects = Array.from(
-    new Map((snapshots.data ?? []).map((x) => [x.projectId, x.projectName])),
+    new Map(
+      (snapshots.data?.rows ?? []).map((x) => [x.projectId, x.projectName]),
+    ),
   );
   const tags = Array.from(
-    new Set((snapshots.data ?? []).flatMap((x) => x.tags)),
+    new Set((snapshots.data?.rows ?? []).flatMap((x) => x.tags)),
   );
   return (
     <Page
@@ -496,6 +504,29 @@ function SnapshotBrowser({
           <SnapshotRemotePanel />
         </>
       )}
+      {projectId && (
+        <VvSavePreviewPanel key={projectId} projectId={projectId} />
+      )}
+      {projectId && (
+        <VvCatalogStatus
+          key={projectId}
+          projectId={projectId}
+          onRefresh={() => {
+            void snapshots.refetch();
+            setSelected(null);
+          }}
+        />
+      )}
+      {!projectId && !!snapshots.data?.warnings.length && (
+        <section aria-label="VibeVersion catalog warnings">
+          <h2>Archive catalog warnings</h2>
+          <ul>
+            {snapshots.data.warnings.map((warning, i) => (
+              <li key={`${warning.code}:${i}`}>{warning.message}</li>
+            ))}
+          </ul>
+        </section>
+      )}
       {snapshots.isLoading ? (
         <LoadingState />
       ) : snapshots.isError ? (
@@ -505,14 +536,18 @@ function SnapshotBrowser({
         />
       ) : (
         <div className="snapshot-list">
-          {snapshots.data?.map((snapshot) => (
+          {snapshots.data?.rows.length === 0 && (
+            <p>No indexed VV versions match this view.</p>
+          )}
+          {snapshots.data?.rows.map((snapshot) => (
             <button
               className={
-                selected?.id === snapshot.id
+                selected?.id === snapshot.id &&
+                selected.projectId === snapshot.projectId
                   ? "snapshot-card active"
                   : "snapshot-card"
               }
-              key={snapshot.id}
+              key={`${snapshot.projectId}:${snapshot.id}`}
               onClick={() => setSelected(snapshot)}
             >
               <span className="snapshot-card-title">
@@ -529,9 +564,11 @@ function SnapshotBrowser({
                 )}
               </span>
               <StatusTag
-                tone={snapshot.storeState === "available" ? "safe" : "danger"}
+                tone={
+                  snapshot.storeState === "available" ? "neutral" : "danger"
+                }
               >
-                {snapshot.storeState}
+                {archiveStatus(snapshot)}
               </StatusTag>
               <span className="snapshot-card-footer">
                 <small>
@@ -554,7 +591,9 @@ function SnapshotBrowser({
       >
         {selected && (
           <>
-            {selected.storeState !== "available" ? (
+            <p>{archiveStatus(detail.data ?? selected)}</p>
+            {selected.storeState !== "available" &&
+            selected.integrity !== "not_checked" ? (
               <div className="workspace-alert danger-alert">
                 <b>DEPENDENCY_MISSING</b>
                 <span>
@@ -588,30 +627,43 @@ function SnapshotBrowser({
                         <dt>{t("ui.store")}</dt>
                         <dd>{detail.data.storeLabel}</dd>
                       </div>
-                      <div>
-                        <dt>{t("ui.hook")}</dt>
-                        <dd>
-                          {detail.data.hooksEnabled
-                            ? t("enabled")
-                            : t("disabled")}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt>{t("remote")}</dt>
-                        <dd>{detail.data.remoteState}</dd>
-                      </div>
+                      {detail.data.integrity !== "not_checked" && (
+                        <>
+                          <div>
+                            <dt>{t("ui.hook")}</dt>
+                            <dd>
+                              {detail.data.hooksEnabled
+                                ? t("enabled")
+                                : t("disabled")}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt>{t("remote")}</dt>
+                            <dd>{detail.data.remoteState}</dd>
+                          </div>
+                        </>
+                      )}
                     </dl>
                   </div>
-                  <div className="snapshot-detail-actions">
-                    <button
-                      className="danger-button"
-                      onClick={() => restorePreview.mutate(detail.data)}
-                      disabled={restorePreview.isPending}
-                    >
-                      {t("ui.runRestoreDryRun")}{" "}
-                    </button>
-                  </div>
-                  <HookPanel projectId={detail.data.projectId} />
+                  {detail.data.integrity === "not_checked" ? (
+                    <p>
+                      This view only reads index metadata. It cannot verify,
+                      restore, or determine whether a ZIP has been uploaded.
+                    </p>
+                  ) : (
+                    <>
+                      <div className="snapshot-detail-actions">
+                        <button
+                          className="danger-button"
+                          onClick={() => restorePreview.mutate(detail.data)}
+                          disabled={restorePreview.isPending}
+                        >
+                          {t("ui.runRestoreDryRun")}{" "}
+                        </button>
+                      </div>
+                      <HookPanel projectId={detail.data.projectId} />
+                    </>
+                  )}
                 </>
               )
             )}

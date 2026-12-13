@@ -9,5 +9,6 @@ pnpm-lock.yaml
 .v-cli/
 .ref/
 docs/
+.docs-private/
 CORE.md
 vibegui-system-design.html

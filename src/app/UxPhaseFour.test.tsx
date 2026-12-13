@@ -63,6 +63,216 @@ it("restores a validated project and opens snapshots scoped by ID", async () => 
     screen.getByRole("combobox", { name: "Snapshot project" }),
   ).toBeDisabled();
 });
+it("inspects ACF only on request and asks for explanation only on an active mount", async () => {
+  const projects = await mockIpc.projects.list({ page: 1, pageSize: 100 });
+  if (!projects.ok) throw new Error("fixture");
+  const project = projects.data.items.find((item) => item.status === "ready")!;
+  const ok = <T,>(data: T) => ({
+    ok: true as const,
+    data,
+    warnings: [],
+    requestId: "acf-test",
+  });
+  const status = vi
+    .spyOn(mockIpc.acf, "status")
+    .mockResolvedValueOnce(ok({ declared: false, mount: null }))
+    .mockResolvedValueOnce(
+      ok({
+        declared: false,
+        mount: {
+          active: true,
+          external: true,
+          grants: [{ path: "Guide.md", required: true }],
+        },
+      }),
+    );
+  const explain = vi.spyOn(mockIpc.acf, "explain").mockResolvedValue(
+    ok({
+      fragments: [
+        {
+          source: { path: "Guide.md", sha256: "fixture" },
+          reason: "path match",
+          required: true,
+        },
+      ],
+      deferred: [],
+      unavailable: [],
+    }),
+  );
+  render(<App initialEntries={[`/project-center?projectId=${project.id}`]} />);
+  const inspect = await screen.findByRole("button", {
+    name: "Inspect ACF access",
+  });
+  expect(status).not.toHaveBeenCalled();
+  fireEvent.click(inspect);
+  await screen.findByText(/No ACF mount for this project/);
+  expect(
+    screen.queryByRole("button", { name: "Explain source selection" }),
+  ).toBeNull();
+  fireEvent.click(inspect);
+  await screen.findByText(/Active external mount/);
+  expect(explain).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText("Context goal"), {
+    target: { value: "Guide release" },
+  });
+  fireEvent.click(
+    screen.getByRole("button", { name: "Explain source selection" }),
+  );
+  await screen.findByText(/path match/);
+  expect(status.mock.calls).toEqual([[project.id], [project.id]]);
+  expect(explain).toHaveBeenCalledExactlyOnceWith(project.id, "Guide release");
+});
+
+it("reports a missing VV index without offering to rebuild or restore it", async () => {
+  const project = await projectFixture();
+  const diagnose = vi.spyOn(mockIpc.snapshots, "diagnose").mockResolvedValue({
+    ok: true,
+    data: { state: "index_missing" },
+    warnings: [],
+    requestId: "test",
+  });
+  vi.spyOn(mockIpc.snapshots, "list").mockResolvedValue({
+    ok: true,
+    data: [],
+    warnings: [],
+    requestId: "test",
+  });
+  const restore = vi.spyOn(mockIpc.snapshots, "previewRestore");
+  render(<App initialEntries={[`/snapshots?projectId=${project.id}`]} />);
+  expect(
+    await screen.findByText(/Archive index missing\. ZIPs may still exist/),
+  ).toBeInTheDocument();
+  expect(screen.getByText("vv list --rescan")).toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: /rescan|rebuild|restore/i }),
+  ).toBeNull();
+  expect(diagnose).toHaveBeenCalledWith(project.id);
+  expect(restore).not.toHaveBeenCalled();
+});
+
+it("shows a VV save preview for the selected project without an apply action", async () => {
+  const project = await projectFixture();
+  const preview = vi.spyOn(mockIpc.snapshots, "previewSave").mockResolvedValue({
+    ok: true,
+    requestId: "fixture",
+    warnings: [],
+    data: {
+      project: project.path,
+      archiveDirectory: "/archives/demo",
+      tag: "fixture-tag",
+      indexState: "missing",
+      fileCount: 2,
+      totalUncompressedBytes: 30,
+      files: [{ path: "README.md", bytes: 20 }],
+      omittedFiles: 1,
+      versionUpdate: {
+        path: "VERSION",
+        kind: "replace",
+        includedInZip: false,
+        after: "archive_and_index",
+      },
+      archiveCreated: false,
+      hooksRun: false,
+      cloudCopied: false,
+      applySupported: false,
+    },
+  });
+  render(<App initialEntries={[`/snapshots?projectId=${project.id}`]} />);
+  const button = await screen.findByRole("button", {
+    name: "Preview save scope",
+  });
+  expect(preview).not.toHaveBeenCalled();
+  expect(button).toBeDisabled();
+  fireEvent.change(screen.getByLabelText("Version tag"), {
+    target: { value: "fixture-tag" },
+  });
+  fireEvent.click(button);
+  expect(await screen.findByText("/archives/demo")).toBeInTheDocument();
+  expect(
+    screen.getByText(/VERSION is excluded from the ZIP scope/),
+  ).toBeInTheDocument();
+  expect(screen.getByText(/1 additional files/)).toBeInTheDocument();
+  expect(screen.getByText(/did not scan ZIPs/)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /apply/i })).toBeNull();
+  expect(preview).toHaveBeenCalledExactlyOnceWith(project.id, "fixture-tag");
+});
+
+it("confirms a reviewed VV save only once and displays partial publication separately", async () => {
+  const project = await projectFixture();
+  const ok = <T,>(data: T) => ({
+    ok: true as const,
+    data,
+    warnings: [],
+    requestId: "vv-save",
+  });
+  const review = vi
+    .spyOn(mockIpc.snapshots, "reviewSave")
+    .mockImplementation(async (_id, tag, message) =>
+      ok({
+        preview: {
+          project: project.path,
+          archiveDirectory: "/archives/demo",
+          tag,
+          indexState: "checked",
+          fileCount: 1,
+          totalUncompressedBytes: 20,
+          files: [{ path: "README.md", bytes: 20 }],
+          omittedFiles: 0,
+          versionUpdate: {
+            path: "VERSION",
+            kind: "replace",
+            includedInZip: false,
+            after: "archive_and_index",
+          },
+          archiveCreated: false,
+          hooksRun: false,
+          cloudCopied: false,
+          applySupported: false,
+        },
+        message,
+        reviewedFiles: [{ path: "README.md", bytes: 20, executable: false }],
+        confirmationId: `review-${message}`,
+      }),
+    );
+  const discard = vi
+    .spyOn(mockIpc.snapshots, "discardSave")
+    .mockResolvedValue(ok(true));
+  const apply = vi.spyOn(mockIpc.snapshots, "applySave").mockResolvedValue(
+    ok({
+      state: "partial",
+      stage: "VERSION",
+      indexUpdated: true,
+      archivePath: "/archives/demo/test.zip",
+    }),
+  );
+  render(<App initialEntries={[`/snapshots?projectId=${project.id}`]} />);
+  const tag = await screen.findByLabelText("Version tag");
+  const message = screen.getByLabelText("Save message");
+  fireEvent.change(tag, { target: { value: "test-tag" } });
+  fireEvent.change(message, { target: { value: "initial" } });
+  fireEvent.click(screen.getByRole("button", { name: "Review local save" }));
+  await screen.findByRole("button", { name: "Confirm and save local ZIP" });
+  expect(apply).not.toHaveBeenCalled();
+  expect(screen.getByText("Full reviewed file list")).toBeInTheDocument();
+  fireEvent.change(message, { target: { value: "updated" } });
+  expect(discard).toHaveBeenCalledWith("review-initial");
+  expect(
+    screen.queryByRole("button", { name: "Confirm and save local ZIP" }),
+  ).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Review local save" }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Confirm and save local ZIP" }),
+  );
+  await screen.findByText(/VERSION update failed/);
+  expect(screen.getByText("/archives/demo/test.zip")).toBeInTheDocument();
+  expect(screen.queryByText(/Saved and confirmed/)).toBeNull();
+  expect(
+    screen.queryByRole("button", { name: "Confirm and save local ZIP" }),
+  ).toBeNull();
+  expect(review).toHaveBeenLastCalledWith(project.id, "test-tag", "updated");
+  expect(apply).toHaveBeenCalledExactlyOnceWith("review-updated");
+});
+
 it("never falls back from a deleted URL project to a stored project", async () => {
   const project = await projectFixture();
   localStorage.setItem(key, project.id);

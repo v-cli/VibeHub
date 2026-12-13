@@ -197,9 +197,12 @@ impl ToolAdapter for FamilyToolAdapter {
         executable: &'a Path,
     ) -> Pin<Box<dyn Future<Output = Result<String, ApiError>> + Send + 'a>> {
         Box::pin(async move {
-            let output = runner
-                .run(request(executable, &["--version", "--no-color"]))
-                .await?;
+            let flags: &[&str] = if self.name == "acf" {
+                &["--version"]
+            } else {
+                &["--version", "--no-color"]
+            };
+            let output = runner.run(request(executable, flags)).await?;
             require_success(&output, "tool version")?;
             parse_version_output(&output.stdout, self.name)
         })
@@ -211,12 +214,18 @@ impl ToolAdapter for FamilyToolAdapter {
         executable: &'a Path,
     ) -> Pin<Box<dyn Future<Output = Result<Option<ToolCapabilities>, ApiError>> + Send + 'a>> {
         Box::pin(async move {
-            let output = runner
-                .run(request(
-                    executable,
-                    &["capabilities", "--json", "--non-interactive", "--no-color"],
-                ))
-                .await?;
+            let flags: &[&str] = if self.name == "acf" {
+                &["capabilities", "--json", "--non-interactive"]
+            } else {
+                &["capabilities", "--json", "--non-interactive", "--no-color"]
+            };
+            let output = runner.run(request(executable, flags)).await?;
+            if self.name == "acf" {
+                let value = serde_json::from_slice(&output.stdout).map_err(|_| {
+                    api_error(ErrorCode::MalformedOutput, "Invalid ACF capabilities JSON.")
+                })?;
+                return super::acf::capabilities(value, output.exit_code).map(Some);
+            }
             if output.exit_code != Some(0) || !looks_like_json(&output.stdout) {
                 return Ok(None);
             }
@@ -339,7 +348,8 @@ impl ToolAdapter for FamilyToolAdapter {
                 "sync.show",
                 "sync.plans",
             ],
-            "vc" => &["version", "capabilities", "doctor", "explain"],
+            "acf" => &super::acf::READ_OPERATIONS,
+            "vc" => &["version", "capabilities", "doctor", "analyze"],
             "vs" => &["version", "capabilities", "search"],
             "vv" => &["version", "capabilities", "status", "list", "show", "diff"],
             _ => &["version", "capabilities"],

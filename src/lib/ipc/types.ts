@@ -1,4 +1,15 @@
 import type {
+  AccountRemovalReadout,
+  AccountRemovalRequest,
+  AccountSaveReadout,
+  AccountSaveRequest,
+  RelayReadout,
+  RelayRequest,
+} from "./relay";
+import type { HandoffReadout, HandoffRequest } from "./handoff";
+import type { AuthorReadout, AuthorRequest } from "./author";
+import type { RouteReadout, RouteRequest } from "./route";
+import type {
   ApiResult,
   AdvancedApplyResult,
   AdvancedSyncSettings,
@@ -44,20 +55,23 @@ import type {
   SnapshotDetail,
   SnapshotQuery,
   SnapshotRecord,
+  VvCatalogDiagnosis,
+  VvSavePreview,
+  ReviewedVvSave,
+  VvSaveOutcome,
 } from "../../features/snapshots/types";
 import type {
   PluginInfo,
   UnifiedSearchPage,
   UnifiedSearchRequest,
-  VcExplainRequest,
-  VcExplanation,
+  VcAssessment,
 } from "../../features/extensions/types";
 
 /** Discovery and compatibility state for an approved CLI executable. */
 export type ToolHealth =
   "healthy" | "missing" | "untrusted" | "incompatible" | "error";
 
-export type ToolId = "git" | "gh" | "vv" | "vr" | "vc" | "vs";
+export type ToolId = "git" | "gh" | "vv" | "vr" | "vc" | "vs" | "acf";
 export type ToolArgumentType =
   "string" | "number" | "boolean" | "enum" | "path" | "project" | "identity";
 export type ToolArgumentValue = string | number | boolean | null;
@@ -434,12 +448,24 @@ export interface SyncProfileApi {
 
 export interface ExtensionApi {
   listPlugins(): Promise<ApiResult<PluginInfo[]>>;
-  explainCommand(input: VcExplainRequest): Promise<ApiResult<VcExplanation>>;
+  analyzeCommand(command: string): Promise<ApiResult<VcAssessment>>;
   search(input: UnifiedSearchRequest): Promise<ApiResult<UnifiedSearchPage>>;
   cancelSearch(taskId: string): Promise<ApiResult<UnifiedSearchPage>>;
 }
 
 export interface SnapshotApi {
+  diagnose(projectId: string): Promise<ApiResult<VvCatalogDiagnosis>>;
+  previewSave(
+    projectId: string,
+    tag: string,
+  ): Promise<ApiResult<VvSavePreview>>;
+  reviewSave(
+    projectId: string,
+    tag: string,
+    message: string,
+  ): Promise<ApiResult<ReviewedVvSave>>;
+  applySave(confirmationId: string): Promise<ApiResult<VvSaveOutcome>>;
+  discardSave(confirmationId: string): Promise<ApiResult<boolean>>;
   list(query: SnapshotQuery): Promise<ApiResult<SnapshotRecord[]>>;
   get(
     projectId: string,
@@ -466,7 +492,40 @@ export interface SnapshotApi {
   ): Promise<ApiResult<HookStatus>>;
 }
 
+export interface LocalGitIdentity {
+  pairId: string;
+  author: {
+    repositoryLocal: { name: string | null; email: string | null };
+    binding: { name: string | null; email: string | null } | null;
+    differsFromRepositoryLocal: boolean | null;
+  };
+  gh:
+    | { state: "recorded"; login: string }
+    | { state: "not_reported" | "unavailable" };
+  remotes: { remote: string; fetch: LocalGitRoute; push: LocalGitRoute }[];
+  orphanedBindings: {
+    remote: string;
+    direction: "fetch" | "push";
+    account: string;
+  }[];
+}
+
+export interface LocalGitRoute {
+  status:
+    | "bound"
+    | "unbound"
+    | "stale"
+    | "configuration-blocked"
+    | "unsupported-github-url"
+    | "legacy-unverified";
+  transport: string;
+  account: { alias: string; login: string } | null;
+  bindingId?: string;
+  endpoint?: { host: string; owner: string; repository: string } | null;
+}
+
 export interface VibeRemoteApi {
+  diagnoseLocalIdentity(pairId: string): Promise<ApiResult<LocalGitIdentity>>;
   /** Protocol 2: IDs belong to VR, not the legacy GUI pair database. */
   core(
     operation: string,
@@ -578,7 +637,161 @@ export interface RecoveryEntryReview {
   backupMatchesOriginal: boolean;
 }
 
+export interface VrWorkbenchPair {
+  id: string;
+  name: string;
+  privateRoot: string;
+  gitRoot: string;
+  profileId: string;
+}
+
+export interface VrRules {
+  include: string[];
+  exclude: string[];
+  preserve: string[];
+}
+
+export interface VrWorkbenchProfile {
+  id: string;
+  name: string;
+  version: number;
+  rules: VrRules;
+}
+
+export interface VrExcludePreview {
+  pairId: string;
+  profile: VrWorkbenchProfile;
+  proposedRules: VrRules;
+  referencedBy: { id: string; name: string }[];
+  changed: boolean;
+}
+
+export type VrExcludeScope = "current-pair" | "shared-profile";
+
+export interface PrepareVrExclude {
+  pairId: string;
+  exclude: string;
+  scope: VrExcludeScope;
+  profileName?: string;
+}
+
+export interface LocalToolInventory {
+  directory: string;
+  supported: boolean;
+  issues: string[];
+  tools: {
+    descriptor: {
+      id: string;
+      label: string;
+      executable: string;
+      versionArgs: string[];
+      acceptedVersions: string[];
+      operations: { id: string; label: string; args: string[] }[];
+    };
+    manifestDigest: string;
+    enabled: boolean;
+    version: string | null;
+  }[];
+}
+
+export type ProposalContext = "vr-exclude" | "local-tools";
+
+export type WorkbenchProposal =
+  | { kind: "vr-exclude"; glob: string }
+  | {
+      kind: "local-operation";
+      toolId: string;
+      operationId: string;
+      manifestDigest: string;
+      label: string;
+    }
+  | { kind: "clarify"; message: string };
+
+export interface AcfProjectStatus {
+  declared: boolean;
+  mount: {
+    active: boolean;
+    external: boolean;
+    grants: { path: string; required: boolean }[];
+  } | null;
+}
+
+export interface AcfExplanation {
+  fragments: {
+    source: { path: string; sha256: string };
+    reason: string;
+    required: boolean;
+  }[];
+  deferred: string[];
+  unavailable: string[];
+}
+
 export interface IpcApi {
+  relay: {
+    read(request: RelayRequest): Promise<ApiResult<RelayReadout>>;
+    handoff(request: HandoffRequest): Promise<ApiResult<HandoffReadout>>;
+    author(request: AuthorRequest): Promise<ApiResult<AuthorReadout>>;
+    route(request: RouteRequest): Promise<ApiResult<RouteReadout>>;
+    accountRemoval(
+      request: AccountRemovalRequest,
+    ): Promise<ApiResult<AccountRemovalReadout>>;
+    accountSave(
+      request: AccountSaveRequest,
+    ): Promise<ApiResult<AccountSaveReadout>>;
+  };
+  acf: {
+    status(projectId: string): Promise<ApiResult<AcfProjectStatus>>;
+    explain(
+      projectId: string,
+      goal: string,
+    ): Promise<ApiResult<AcfExplanation>>;
+  };
+  proposals: {
+    draft(
+      context: ProposalContext,
+      message: string,
+    ): Promise<ApiResult<WorkbenchProposal>>;
+  };
+  localTools: {
+    list(): Promise<ApiResult<LocalToolInventory>>;
+    enable(
+      toolId: string,
+      manifestDigest: string,
+    ): Promise<ApiResult<LocalToolInventory>>;
+    disable(toolId: string): Promise<ApiResult<LocalToolInventory>>;
+    pickAndRun(
+      toolId: string,
+      operationId: string,
+      manifestDigest: string,
+    ): Promise<ApiResult<{ value: unknown } | null>>;
+  };
+  workbench: {
+    prepareRelayExclude(request: {
+      projectId: string;
+      pairId: string;
+      exclude: string;
+      profileName: string;
+    }): Promise<
+      ApiResult<{ preview: VrExcludePreview; confirmationId: string | null }>
+    >;
+    prepareVrExclude(
+      request: PrepareVrExclude,
+    ): Promise<
+      ApiResult<{ preview: VrExcludePreview; confirmationId: string | null }>
+    >;
+    discardVrExclude(confirmationId: string): Promise<ApiResult<boolean>>;
+    applyVrExclude(
+      confirmationId: string,
+    ): Promise<ApiResult<VrWorkbenchProfile>>;
+    listVrProfiles(): Promise<ApiResult<{ profiles: VrWorkbenchProfile[] }>>;
+    previewVrExclude(
+      pairId: string,
+      exclude: string,
+    ): Promise<ApiResult<VrExcludePreview>>;
+    read(
+      operationId: "vr.pair.list",
+    ): Promise<ApiResult<{ pairs: VrWorkbenchPair[] }>>;
+  };
   safetySnapshots: {
     verify(
       projectId: string,

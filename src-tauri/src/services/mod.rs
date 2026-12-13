@@ -18,12 +18,15 @@ pub mod git_advanced;
 pub mod git_identity;
 pub mod git_network;
 pub mod git_remote;
+pub mod local_tools;
 
+pub mod workbench;
 pub mod workspace;
 
 pub mod watcher;
 
 pub mod process_runner;
+pub mod proposals;
 pub mod recovery_worker;
 pub mod release;
 

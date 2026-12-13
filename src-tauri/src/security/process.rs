@@ -60,7 +60,18 @@ pub fn sanitized_environment(
 fn is_allowed_env_key(key: &OsStr) -> bool {
     matches!(
         key.to_string_lossy().to_ascii_uppercase().as_str(),
-        "BROWSER"
+        "ACF_DATA_HOME"
+            | "ACF_CACHE_HOME"
+            | "XDG_DATA_HOME"
+            | "XDG_CACHE_HOME"
+            | "XDG_CONFIG_HOME"
+            | "VV_ARCHIVE_ROOT"
+            | "APPDATA"
+            | "GH_CONFIG_DIR"
+            | "GH_PROMPT_DISABLED"
+            | "GH_NO_UPDATE_NOTIFIER"
+            | "GH_NO_EXTENSION_UPDATE_NOTIFIER"
+            | "BROWSER"
             | "GH_BROWSER"
             | "GIT_CONFIG_GLOBAL"
             | "GIT_CONFIG_NOSYSTEM"

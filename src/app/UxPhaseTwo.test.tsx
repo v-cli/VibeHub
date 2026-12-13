@@ -17,7 +17,7 @@ const vrPair = {
   gitRoot: "/git",
   profileId: "default",
 };
-const success = (data: unknown) => ({
+const success = <T,>(data: T) => ({
   ok: true as const,
   data,
   warnings: [],
@@ -40,6 +40,9 @@ afterEach(() => {
 });
 
 function vrFixture() {
+  vi.spyOn(mockIpc.workbench, "read").mockResolvedValue(
+    success({ pairs: [vrPair] }),
+  );
   return vi
     .spyOn(mockIpc.vibeRemote, "core")
     .mockImplementation(async (operation) =>
@@ -68,6 +71,66 @@ function vrFixture() {
       ),
     );
 }
+
+it("shows Git author, local gh login and VR route directions in separate read-only sections", async () => {
+  const core = vrFixture();
+  const diagnose = vi
+    .spyOn(mockIpc.vibeRemote, "diagnoseLocalIdentity")
+    .mockResolvedValue(
+      success({
+        pairId: vrPair.id,
+        author: {
+          repositoryLocal: {
+            name: "Repository Author",
+            email: "repository@example.invalid",
+          },
+          binding: { name: "VR Author", email: "vr@example.invalid" },
+          differsFromRepositoryLocal: true,
+        },
+        gh: { state: "recorded", login: "local-gh-user" },
+        remotes: [
+          {
+            remote: "origin",
+            fetch: {
+              status: "bound",
+              transport: "https",
+              account: { alias: "team", login: "route-account" },
+            },
+            push: { status: "unbound", transport: "https", account: null },
+          },
+        ],
+        orphanedBindings: [],
+      }),
+    );
+  render(<App initialEntries={["/git"]} />);
+  await screen.findByRole("option", { name: vrPair.name });
+  expect(diagnose).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByRole("combobox", { name: "Choose pair" }), {
+    target: { value: vrPair.id },
+  });
+  fireEvent.click(
+    screen.getByRole("button", { name: "Inspect local Git identity" }),
+  );
+  expect(
+    await screen.findByText("github.com: local-gh-user"),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText(/Repository Author · repository@example.invalid/),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText(/VR Author · vr@example.invalid/),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole("cell", { name: "bound · team (route-account) · https" }),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole("cell", { name: "unbound · https" }),
+  ).toBeInTheDocument();
+  expect(diagnose).toHaveBeenCalledExactlyOnceWith(vrPair.id);
+  expect(
+    core.mock.calls.every(([operation]) => operation === "git.plans"),
+  ).toBe(true);
+});
 
 describe("VR Protocol 2 sync routes", () => {
   it("loads VR pairs independently of a persisted legacy GUI selection", async () => {

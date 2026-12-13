@@ -61,20 +61,35 @@ pub fn migration_plan(connection: &Connection) -> RepositoryResult<MigrationPlan
         .map_err(RepositoryError::database)?
         .is_some();
     let current_version = if has_migration_table {
-        connection
+        let (min, max, count): (i64, i64, i64) = connection
             .query_row(
-                "SELECT COALESCE(MAX(version), 0) FROM schema_migrations",
+                "SELECT COALESCE(MIN(version), 0), COALESCE(MAX(version), 0), COUNT(*) FROM schema_migrations",
                 [],
-                |row| row.get::<_, i64>(0),
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )
-            .map_err(RepositoryError::database)?
+            .map_err(RepositoryError::database)?;
+        if max > LATEST_SCHEMA_VERSION {
+            return Err(RepositoryError::conflict(
+                "The local database was created by a newer VibeHub version.",
+            ));
+        }
+        if count > 0 && (min != 1 || count != max) {
+            return Err(RepositoryError::conflict("The VibeHub migration history is incomplete or invalid. Use an intact backup; the database was not upgraded."));
+        }
+        max
     } else {
         0
     };
-    if current_version > LATEST_SCHEMA_VERSION {
-        return Err(RepositoryError::conflict(
-            "The local database was created by a newer VibeHub version.",
-        ));
+    if current_version == 0 {
+        let user_objects: bool = connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name NOT GLOB 'sqlite_*' AND name <> 'schema_migrations')",
+            [], |row| row.get(0),
+        ).map_err(RepositoryError::database)?;
+        if user_objects {
+            return Err(RepositoryError::conflict(
+                "The database has no supported VibeHub schema history. It was not upgraded.",
+            ));
+        }
     }
     Ok(MigrationPlan {
         current_version,
@@ -90,6 +105,15 @@ pub fn migration_plan(connection: &Connection) -> RepositoryResult<MigrationPlan
 /// Enables connection invariants and atomically upgrades an empty or older DB.
 /// Failed migration transactions are rolled back by SQLite before returning.
 pub fn migrate(connection: &mut Connection) -> RepositoryResult<()> {
+    migrate_with_backup(connection, |_| Ok(()))
+}
+
+/// Run the backup callback with SQLite's writer lock held, while the old
+/// database can still be read from a separate connection.
+pub(crate) fn migrate_with_backup<T>(
+    connection: &mut Connection,
+    before: impl FnOnce(&MigrationPlan) -> RepositoryResult<T>,
+) -> RepositoryResult<T> {
     connection
         .execute_batch("PRAGMA foreign_keys = ON;")
         .map_err(RepositoryError::database)?;
@@ -100,7 +124,15 @@ pub fn migrate(connection: &mut Connection) -> RepositoryResult<()> {
         ));
     }
 
-    connection
+    let transaction = connection
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(RepositoryError::database)?;
+    let plan = migration_plan(&transaction)?;
+    let result = before(&plan)?;
+    if plan.pending_versions.is_empty() {
+        return Ok(result);
+    }
+    transaction
         .execute_batch(
             "CREATE TABLE IF NOT EXISTS schema_migrations (
                 version INTEGER PRIMARY KEY NOT NULL,
@@ -109,23 +141,10 @@ pub fn migrate(connection: &mut Connection) -> RepositoryResult<()> {
         )
         .map_err(RepositoryError::database)?;
 
-    for (version, sql) in MIGRATIONS {
-        let applied = connection
-            .query_row(
-                "SELECT version FROM schema_migrations WHERE version = ?1",
-                params![version],
-                |row| row.get::<_, i64>(0),
-            )
-            .optional()
-            .map_err(RepositoryError::database)?
-            .is_some();
-        if applied {
-            continue;
-        }
-
-        let transaction = connection
-            .transaction()
-            .map_err(RepositoryError::database)?;
+    for (version, sql) in MIGRATIONS
+        .iter()
+        .filter(|(version, _)| *version > plan.current_version)
+    {
         transaction
             .execute_batch(sql)
             .map_err(RepositoryError::database)?;
@@ -135,10 +154,9 @@ pub fn migrate(connection: &mut Connection) -> RepositoryResult<()> {
                 params![version],
             )
             .map_err(RepositoryError::database)?;
-        transaction.commit().map_err(RepositoryError::database)?;
     }
-
-    Ok(())
+    transaction.commit().map_err(RepositoryError::database)?;
+    Ok(result)
 }
 
 pub fn foreign_keys_enabled(connection: &Connection) -> RepositoryResult<bool> {

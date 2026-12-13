@@ -3,14 +3,20 @@ import { Page } from "../../app/pages/DashboardPage";
 import { ipc } from "../../lib/ipc";
 import { apiErrorLabel } from "../../lib/ipc/result";
 
-type Pair = {
-  id: string;
-  name: string;
-  privateRoot: string;
-  gitRoot: string;
-  profileId: string;
-};
-type Profile = { id: string; name: string; version: number };
+import type { VrWorkbenchPair, VrWorkbenchProfile } from "../../lib/ipc/types";
+import { VrExcludePreview } from "./VrExcludePreview";
+import { LocalGitIdentityPanel } from "./LocalGitIdentityPanel";
+
+async function listWorkbenchPairs() {
+  const result = await ipc.workbench.read("vr.pair.list");
+  if (!result.ok) throw new Error(apiErrorLabel(result.error));
+  return result.data.pairs;
+}
+async function listWorkbenchProfiles() {
+  const result = await ipc.workbench.listVrProfiles();
+  if (!result.ok) throw new Error(apiErrorLabel(result.error));
+  return result.data.profiles;
+}
 type CoreView = "pairs" | "sync" | "git";
 type PlanSummary = {
   id: string;
@@ -23,8 +29,8 @@ type PlanSummary = {
 
 /** VR owns pair IDs, policy, plans and baselines. Never use GUI SQLite IDs for these calls. */
 export function VrCorePage({ view }: { view: CoreView }) {
-  const [pairs, setPairs] = useState<Pair[]>([]);
-  const [profiles, setProfiles] = useState<Profile[]>([]);
+  const [pairs, setPairs] = useState<VrWorkbenchPair[]>([]);
+  const [profiles, setProfiles] = useState<VrWorkbenchProfile[]>([]);
   const [legacyCount, setLegacyCount] = useState<number | null>(null);
   const [selected, setSelected] = useState("");
   const [name, setName] = useState("");
@@ -92,11 +98,11 @@ export function VrCorePage({ view }: { view: CoreView }) {
   }
   async function refresh() {
     const [pairData, profileData] = await Promise.all([
-      call("pair.list") as Promise<{ pairs: Pair[] }>,
-      call("profile.list") as Promise<{ profiles: Profile[] }>,
+      listWorkbenchPairs(),
+      view === "pairs" ? listWorkbenchProfiles() : Promise.resolve([]),
     ]);
-    setPairs(pairData.pairs);
-    setProfiles(profileData.profiles);
+    setPairs(pairData);
+    setProfiles(profileData);
     await refreshPlans();
   }
   useEffect(() => {
@@ -110,14 +116,14 @@ export function VrCorePage({ view }: { view: CoreView }) {
         /* Legacy inventory is optional; never use it as VR state. */
       });
     Promise.all([
-      call("pair.list"),
-      call("profile.list"),
+      listWorkbenchPairs(),
+      view === "pairs" ? listWorkbenchProfiles() : Promise.resolve([]),
       view === "pairs" ? Promise.resolve(null) : call(`${view}.plans`),
     ])
       .then(([p, r, plans]) => {
         if (!active) return;
-        setPairs((p as { pairs: Pair[] }).pairs);
-        setProfiles((r as { profiles: Profile[] }).profiles);
+        setPairs(p);
+        setProfiles(r);
         if (plans) {
           const rows = (plans as { plans?: PlanSummary[] }).plans;
           if (!Array.isArray(rows))
@@ -419,8 +425,17 @@ export function VrCorePage({ view }: { view: CoreView }) {
               <p>
                 {p.privateRoot} ↔ {p.gitRoot} · {p.profileId}
               </p>
+              {view === "git" && <LocalGitIdentityPanel pairId={p.id} />}
               {view === "pairs" && (
                 <>
+                  <VrExcludePreview
+                    pair={p}
+                    onApplied={() => {
+                      void refresh().catch((e: unknown) =>
+                        setError(apiErrorLabel(e)),
+                      );
+                    }}
+                  />
                   <label>
                     Profile{" "}
                     <select

@@ -9,7 +9,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const TOOL_NAMES: [&str; 6] = ["git", "gh", "vv", "vr", "vc", "vs"];
+pub const TOOL_NAMES: [&str; 7] = ["git", "gh", "vv", "vr", "vc", "vs", "acf"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -133,6 +133,7 @@ impl<'a> ToolRegistry<'a> {
             "vv" => Box::new(FamilyToolAdapter::new("vv")),
             "vr" => Box::new(FamilyToolAdapter::new("vr")),
             "vc" => Box::new(FamilyToolAdapter::new("vc")),
+            "acf" => Box::new(FamilyToolAdapter::new("acf")),
             "vs" => Box::new(FamilyToolAdapter::new("vs")),
             _ => {
                 return ToolInstallation {
@@ -176,61 +177,67 @@ impl<'a> ToolRegistry<'a> {
     }
 
     pub fn discover(&self, tool_name: &str) -> Vec<ToolCandidate> {
-        let mut found: BTreeMap<PathBuf, ToolCandidate> = BTreeMap::new();
-        self.add_configured_candidates(
-            &mut found,
-            self.discovery.explicit.get(tool_name),
-            CandidateSource::ExplicitConfig,
-            true,
-        );
-        self.add_configured_candidates(
-            &mut found,
-            self.discovery.known_locations.get(tool_name),
-            CandidateSource::KnownLocation,
-            true,
-        );
-        for directory in &self.discovery.path_entries {
-            for file_name in executable_names(tool_name) {
-                let candidate = directory.join(file_name);
-                if let Some(canonical) = canonical_executable(&candidate) {
-                    let trusted = self
-                        .discovery
-                        .trusted_paths
-                        .iter()
-                        .filter_map(|path| canonical_executable(path))
-                        .any(|path| path == canonical);
-                    found.entry(canonical.clone()).or_insert(ToolCandidate {
-                        executable_path: canonical,
-                        source: CandidateSource::Path,
-                        trusted,
-                    });
-                }
-            }
-        }
-        let mut candidates: Vec<_> = found.into_values().collect();
-        candidates.sort_by(|left, right| {
-            left.source
-                .cmp(&right.source)
-                .then_with(|| left.executable_path.cmp(&right.executable_path))
-        });
-        candidates
+        discover_candidates(&self.discovery, tool_name)
     }
+}
 
-    fn add_configured_candidates(
-        &self,
-        found: &mut BTreeMap<PathBuf, ToolCandidate>,
-        paths: Option<&Vec<PathBuf>>,
-        source: CandidateSource,
-        trusted: bool,
-    ) {
-        for path in paths.into_iter().flatten() {
-            if let Some(canonical) = canonical_executable(path) {
+/// Inspect executable locations only. Never starts a process or updates the inventory.
+pub(crate) fn discover_candidates(
+    discovery: &DiscoveryConfig,
+    tool_name: &str,
+) -> Vec<ToolCandidate> {
+    let mut found: BTreeMap<PathBuf, ToolCandidate> = BTreeMap::new();
+    add_configured_candidates(
+        &mut found,
+        discovery.explicit.get(tool_name),
+        CandidateSource::ExplicitConfig,
+        true,
+    );
+    add_configured_candidates(
+        &mut found,
+        discovery.known_locations.get(tool_name),
+        CandidateSource::KnownLocation,
+        true,
+    );
+    for directory in &discovery.path_entries {
+        for file_name in executable_names(tool_name) {
+            let candidate = directory.join(file_name);
+            if let Some(canonical) = canonical_executable(&candidate) {
+                let trusted = discovery
+                    .trusted_paths
+                    .iter()
+                    .filter_map(|path| canonical_executable(path))
+                    .any(|path| path == canonical);
                 found.entry(canonical.clone()).or_insert(ToolCandidate {
                     executable_path: canonical,
-                    source,
+                    source: CandidateSource::Path,
                     trusted,
                 });
             }
+        }
+    }
+    let mut candidates: Vec<_> = found.into_values().collect();
+    candidates.sort_by(|left, right| {
+        left.source
+            .cmp(&right.source)
+            .then_with(|| left.executable_path.cmp(&right.executable_path))
+    });
+    candidates
+}
+
+fn add_configured_candidates(
+    found: &mut BTreeMap<PathBuf, ToolCandidate>,
+    paths: Option<&Vec<PathBuf>>,
+    source: CandidateSource,
+    trusted: bool,
+) {
+    for path in paths.into_iter().flatten() {
+        if let Some(canonical) = canonical_executable(path) {
+            found.entry(canonical.clone()).or_insert(ToolCandidate {
+                executable_path: canonical,
+                source,
+                trusted,
+            });
         }
     }
 }

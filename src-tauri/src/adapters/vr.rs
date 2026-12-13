@@ -66,7 +66,8 @@ pub fn map_vr_error(code: &str, message: impl Into<String>) -> ApiError {
     let code = match code.to_ascii_uppercase().as_str() {
         "AUTH" | "AUTH_REQUIRED" | "UNAUTHORIZED" => ErrorCode::AuthRequired,
         "NETWORK" | "NETWORK_ERROR" | "TIMEOUT" => ErrorCode::NetworkError,
-        "CONFLICT" | "DIVERGED" | "DIRTY_WORKTREE" | "STALE_PLAN" => ErrorCode::Conflict,
+        "ALREADY_EXISTS" | "CONFLICT" | "DIVERGED" | "DIRTY_WORKTREE" | "STALE_PLAN"
+        | "PLAN_STALE" | "STATE_BUSY" => ErrorCode::Conflict,
         "DEPENDENCY" | "DEPENDENCY_MISSING" | "GIT_MISSING" => ErrorCode::DependencyMissing,
         "PROTOCOL_MISMATCH" => ErrorCode::ProtocolMismatch,
         "INVALID_ARGUMENT" => ErrorCode::InvalidArgument,

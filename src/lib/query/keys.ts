@@ -29,6 +29,20 @@ export const queryKeys = {
       [...queryKeys.projects.all, "list", query] as const,
     detail: (id: string) => [...queryKeys.projects.all, "detail", id] as const,
   },
+  relay: {
+    all: ["relay-read"] as const,
+    pairs: (projectId: string, path: string) =>
+      [...queryKeys.relay.all, "pairs", projectId, path] as const,
+    pair: (projectId: string, path: string, pairId: string) =>
+      [...queryKeys.relay.all, "pair", projectId, path, pairId] as const,
+    handoff: (projectId: string, pairId: string) =>
+      [...queryKeys.relay.all, "handoff", projectId, pairId] as const,
+    directory: () => [...queryKeys.relay.all, "directory"] as const,
+    accounts: () => [...queryKeys.relay.all, "account"] as const,
+    account: (alias: string) => [...queryKeys.relay.accounts(), alias] as const,
+    coverage: () => [...queryKeys.relay.all, "coverage"] as const,
+    tools: () => [...queryKeys.relay.all, "tools"] as const,
+  },
   pairs: {
     all: ["pairs"] as const,
     list: () => [...queryKeys.pairs.all, "list"] as const,

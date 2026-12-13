@@ -53,7 +53,7 @@ use crate::services::snapshot_catalog::{
     self, SnapshotDetail as CatalogSnapshotDetail, SnapshotQuery, SnapshotRecord,
 };
 use crate::services::sync_plan::{create_bound_sync_plan, SyncPlanContext};
-use crate::services::tool_registry::{DiscoveryConfig, ToolInstallation, ToolRegistry};
+use crate::services::tool_registry::{DiscoveryConfig, ToolInstallation, ToolRegistry, TOOL_NAMES};
 use crate::services::transform_workflow::{
     controlled_workflow_registry, execute_transform_workflow, plan_transform_workflow,
     workflow_confirmation_bytes, TransformWorkflowExecution, TransformWorkflowPlan,
@@ -71,7 +71,28 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
 
-const TOOL_NAMES: [&str; 6] = ["git", "gh", "vv", "vr", "vc", "vs"];
+mod acf_context;
+mod exclude;
+mod local_git_identity;
+mod local_tools;
+mod relay_author;
+mod relay_handoff;
+pub use relay_author::{AuthorReadout, AuthorRequest};
+mod relay_read;
+mod relay_route;
+pub use relay_handoff::{HandoffReadout, HandoffRequest};
+pub use relay_route::{RouteReadout, RouteRequest};
+mod relay_account;
+pub use relay_account::{AccountRemovalReadout, AccountRemovalRequest};
+mod relay_account_save;
+pub use relay_account_save::{AccountSaveReadout, AccountSaveRequest};
+mod vc_analysis;
+mod vv_preview;
+pub use local_git_identity::LocalGitIdentity;
+pub use local_tools::LocalOutput;
+pub use relay_read::{RelayRead, RelayReadout};
+pub use vc_analysis::VcAssessment;
+pub use vv_preview::{SaveOutcome, SaveReview, VvSavePreview};
 
 #[derive(Clone)]
 pub struct AppState {
@@ -82,6 +103,14 @@ pub struct AppState {
     vibe_home: PathBuf,
     safety_snapshot_root: PathBuf,
     confirmations: Arc<ConfirmationStore>,
+    exclude_confirmations: Arc<crate::services::workbench::ExcludeConfirmations>,
+    handoff_sessions: Arc<relay_handoff::HandoffSessions>,
+    author_sessions: Arc<relay_author::AuthorSessions>,
+    route_sessions: Arc<relay_route::RouteSessions>,
+    account_removal_session: Arc<relay_account::AccountRemovalSession>,
+    account_save_session: Arc<relay_account_save::AccountSaveSession>,
+    vv_save_confirmations: Arc<vv_preview::SaveConfirmations>,
+    local_tools: Arc<crate::services::local_tools::LocalTools>,
     automation: Arc<FileAutomationRepository>,
     automation_scheduler: Arc<AutomationScheduler<FileAutomationRepository>>,
     advanced_plans: Arc<Mutex<HashMap<String, BidirectionalPlan>>>,
@@ -405,6 +434,16 @@ impl AppState {
             vibe_home,
             safety_snapshot_root,
             confirmations: Arc::new(ConfirmationStore::default()),
+            exclude_confirmations: Default::default(),
+            handoff_sessions: Default::default(),
+            author_sessions: Default::default(),
+            route_sessions: Default::default(),
+            account_removal_session: Default::default(),
+            account_save_session: Default::default(),
+            vv_save_confirmations: Default::default(),
+            local_tools: Arc::new(crate::services::local_tools::LocalTools::new(
+                data_dir.join("local-tools"),
+            )),
             automation,
             automation_scheduler,
             advanced_plans: Arc::new(Mutex::new(HashMap::new())),
@@ -1060,9 +1099,16 @@ impl AppState {
             limit: 1000,
             ..StoredProjectQuery::default()
         };
-        let projects = match self.repository.list_projects(&project_query) {
-            Ok(page) => page.items,
-            Err(error) => return failure(error.to_api_error()),
+        let projects = if let Some(id) = query.project_id.as_deref() {
+            match self.repository.get_project(id) {
+                Ok(project) => project.into_iter().collect(),
+                Err(error) => return failure(error.to_api_error()),
+            }
+        } else {
+            match self.repository.list_projects(&project_query) {
+                Ok(page) => page.items,
+                Err(error) => return failure(error.to_api_error()),
+            }
         };
         let (records, warnings) = snapshot_catalog::list(&projects, &query);
         ApiResult::Success {
@@ -1070,6 +1116,23 @@ impl AppState {
             data: records,
             warnings,
             request_id: Uuid::new_v4().to_string(),
+        }
+    }
+
+    pub fn diagnose_vv_catalog(
+        &self,
+        project_id: &str,
+    ) -> ApiResult<snapshot_catalog::CatalogDiagnosis> {
+        match self.repository.get_project(project_id) {
+            Ok(Some(project)) if !project.hidden && !project.missing => {
+                success(snapshot_catalog::diagnose(&project))
+            }
+            Ok(_) => failure(api_error(
+                ErrorCode::NotFound,
+                "Project was not found or is unavailable.",
+                false,
+            )),
+            Err(error) => failure(error.to_api_error()),
         }
     }
 
@@ -3723,37 +3786,110 @@ impl AppState {
             Ok(args) => args,
             Err(error) => return failure(error),
         };
-        let executable = match self.vr_executable().await {
-            Ok(path) => path,
-            Err(error) => return failure(error),
+        match self
+            .run_advertised_vr_operation(operation, &args, false)
+            .await
+        {
+            Ok(value) => success(value),
+            Err(error) => failure(error),
+        }
+    }
+
+    pub async fn read_workbench_operation(
+        &self,
+        request: crate::services::workbench::ReadOperation,
+    ) -> ApiResult<crate::services::workbench::ReadResponse> {
+        use crate::services::workbench::{ReadOperation, ReadResponse};
+        let (operation, args) = match &request {
+            ReadOperation::VrPairList {} => ("pair.list", vec!["pair".into(), "list".into()]),
+            ReadOperation::VrProfileList {} => {
+                ("profile.list", vec!["profile".into(), "list".into()])
+            }
+            ReadOperation::VrProfilePreviewExclude { pair_id, exclude } => {
+                if Uuid::parse_str(pair_id).is_err()
+                    || exclude.trim().is_empty()
+                    || exclude.trim_end_matches('/').len() > 1024
+                    || exclude.len() > 1025
+                    || exclude.chars().any(char::is_control)
+                {
+                    return failure(api_error(
+                        ErrorCode::InvalidArgument,
+                        "Select a VR Pair and enter one non-empty exclude glob.",
+                        false,
+                    ));
+                }
+                (
+                    "profile.preview-exclude",
+                    vec![
+                        "profile".into(),
+                        "preview-exclude".into(),
+                        format!("--pair={pair_id}").into(),
+                        format!("--exclude={exclude}").into(),
+                    ],
+                )
+            }
         };
-        let request_id = Uuid::new_v4().to_string();
-        let capabilities = match self
-            .run_vr2(&executable, &["capabilities".into()], &request_id)
+        let value = match self
+            .run_advertised_vr_operation(operation, &args, true)
             .await
         {
             Ok(value) => value,
             Err(error) => return failure(error),
         };
+        let decoded = match request {
+            ReadOperation::VrPairList {} => serde_json::from_value(value).map(ReadResponse::Pairs),
+            ReadOperation::VrProfileList {} => {
+                serde_json::from_value(value).map(ReadResponse::Profiles)
+            }
+            ReadOperation::VrProfilePreviewExclude { .. } => {
+                serde_json::from_value(value).map(ReadResponse::ExcludePreview)
+            }
+        };
+        match decoded {
+            Ok(data) => success(data),
+            Err(_) => failure(api_error(
+                ErrorCode::MalformedOutput,
+                "VibeRemote returned an invalid workbench result.",
+                false,
+            )),
+        }
+    }
+
+    async fn run_advertised_vr_operation(
+        &self,
+        operation: &str,
+        args: &[OsString],
+        require_offline_read: bool,
+    ) -> Result<Value, ApiError> {
+        let executable = self.vr_executable().await?;
+        let capabilities = self
+            .run_vr2(
+                &executable,
+                &["capabilities".into()],
+                &Uuid::new_v4().to_string(),
+            )
+            .await?;
         let supported = capabilities
             .get("commands")
             .and_then(Value::as_array)
             .is_some_and(|commands| {
-                commands
-                    .iter()
-                    .any(|cmd| cmd.get("name").and_then(Value::as_str) == Some(operation))
+                commands.iter().any(|cmd| {
+                    cmd.get("name").and_then(Value::as_str) == Some(operation)
+                        && (!require_offline_read
+                            || (cmd.get("readOnly").and_then(Value::as_bool) == Some(true)
+                                && cmd.get("requiresNetwork").and_then(Value::as_bool)
+                                    == Some(false)))
+                })
             });
         if !supported {
-            return failure(api_error(
+            return Err(api_error(
                 ErrorCode::ProtocolMismatch,
-                "VibeRemote does not advertise this operation.",
+                "VibeRemote does not advertise the required operation capability.",
                 false,
             ));
         }
-        match self.run_vr2(&executable, &args, &request_id).await {
-            Ok(value) => success(value),
-            Err(error) => failure(error),
-        }
+        self.run_vr2(&executable, args, &Uuid::new_v4().to_string())
+            .await
     }
 
     async fn run_vr2(
@@ -3810,6 +3946,26 @@ impl AppState {
             }
         }
         request.stream_mode = StreamMode::Json;
+        // Guarded, user-confirmed identity operations may locate the saved gh
+        // login and OS keyring. Do not inherit token or proxy variables.
+        if args.first().is_some_and(|arg| arg == "git")
+            && (args.get(1).is_some_and(|arg| arg == "identity-bind")
+                || (args.get(1).is_some_and(|arg| arg == "account")
+                    && args.get(2).is_some_and(|arg| arg == "save-reviewed")))
+            && args.iter().any(|arg| arg == "--verify-online")
+        {
+            for key in [
+                "XDG_CONFIG_HOME",
+                "GH_CONFIG_DIR",
+                "XDG_RUNTIME_DIR",
+                "DBUS_SESSION_BUS_ADDRESS",
+            ] {
+                if let Some(value) = env::var_os(key) {
+                    request.env_allowlist.insert(key.into(), value);
+                }
+            }
+            request.timeout = Duration::from_secs(45);
+        }
         // VR's controlled Git network runner may wait up to 60 seconds. Let VR finish
         // and publish its durable journal rather than killing it at the GUI's 30s default.
         // A GUI timeout is not permission to retry an uncertain push automatically.
@@ -4625,6 +4781,7 @@ fn display_name(name: &str) -> &str {
         "vv" => "VibeVersion",
         "vr" => "VibeRemote",
         "vc" => "VibeCommand",
+        "acf" => "Agent Context Forge",
         "vs" => "VibeSearch",
         _ => name,
     }

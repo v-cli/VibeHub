@@ -28,11 +28,35 @@ Run `pnpm dev` for browser development or `pnpm tauri dev` for the desktop app. 
 
 When set, `VIBE_HOME` makes `${VIBE_HOME}/bin` a trusted tool location and places SQLite at `${VIBE_HOME}/gui/vibegui.sqlite3`. Otherwise the app uses the platform data directory. A tool found on PATH is not trusted merely because its name matches. SQLite stores references and redacted identity metadata, not tokens, passwords, or private keys.
 
-VibeVersion discovery reads external ZIP metadata from `VibeVersions/<project>--<UUID>/index.json`. The root is selected from `VV_ARCHIVE_ROOT`, project settings, global settings, then Documents. The application does not extract ZIPs or recover them into a project. `available` only indicates file presence, not integrity or cloud upload. Use `vv list --rescan` to rebuild a missing index.
+VibeVersion discovery reads external ZIP metadata from `VibeVersions/<project>--<UUID>/index.json`. The root is selected from `VV_ARCHIVE_ROOT`, project settings, global settings, then Documents. The application does not extract ZIPs or recover them into a project. Open a project's Snapshots page to distinguish a missing archive folder, a missing/unreadable index, and missing or unavailable ZIPs listed by a readable index. A present ZIP is explicitly marked **not verified**; the catalog does not validate archive contents or confirm cloud upload. If the index is missing, check the location first; use `vv list --rescan` manually in the project only if you intend to rebuild it.
 
 The VR Pairs, Sync, and Git screens share the `vr` binary and its Protocol 2 state. They do not migrate older SQLite Pair IDs. Local and Git writes depend on the installed `vr` version and platform; see `vr capabilities`. The Linux contract test at `scripts/verify-vr-protocol2.sh` uses an isolated local bare remote, not GitHub authentication or repository visibility.
 
+On Linux, the VR Pair view can preview and apply one exclude rule when the installed VR advertises `profile.preview-exclude` and `profile.apply-exclude`. Review either a new profile for the selected Pair or all Pairs sharing the current named profile. Confirmation expires after five minutes, and the controller reads the result back before reporting success. After an uncertain result, inspect the active profile before trying again. The change updates VR settings only; it does not remove anything from a worktree or Git history.
+
 The separate Git & Remotes screen can authorize GitHub through the installed `gh` CLI and system credential helper. Bind each Pair and Remote separately; `_GitOps_<account>_` is a naming convention, not an identity binding. Review the selected destination, branch, identity, and diff before confirming an operation.
+
+## Preview and save a local VV archive
+
+On Linux, refresh an approved VV binary in **CLI Tools**. In a project's **Snapshots** view, **Preview save scope** uses read-only `save-preview`; a missing index means this preview cannot check for unindexed tags and does not rebuild anything.
+
+If VV also advertises `save-review` and `save-apply`, enter an explicit tag and message, then choose **Review local save**. Inspect the complete file list, archive destination, and `VERSION` impact before confirming. Confirmation is single-use, expires after five minutes, and is discarded when you change the input or cancel. Hub invokes only the local reviewed save: no AI, hooks, cloud copy, or restore. A successful readback checks the ZIP's presence, index entry and `VERSION`; it does not reopen or rehash the ZIP. If ZIP publication was partial or the outcome is uncertain, inspect the archive and metadata before attempting another save; Hub does not retry automatically.
+
+## Inspect local Git identity
+
+On Linux, select a VR Pair in **Git → Inspect local Git identity**. This separates repository-local Git author settings (not global or session overrides), the optional VR author binding, the `github.com` username recorded by an approved `gh`, and VR's fetch/push bindings. The `gh` record is read with `gh config get user`; it may differ from a VR route account and does not confirm a login. Missing, stale, and legacy bindings are not treated as verified. The view does not query credentials, refresh tokens, or contact the remote.
+
+## Inspect ACF project access
+
+On Linux, prepare a trusted ACF executable using the same approved CLI path policy as the other family tools, and refresh **Agent Context Forge** in **CLI Tools**. Then open a registered project in **Project Center** and select **Inspect ACF access**. The panel shows the existing mount and grant list. An active mount also permits **Explain source selection**, which asks ACF for paths and reasons for a goal. It does not return source text to Hub or send anything to the proposal assistant. Hub never creates, attaches, updates, or detaches a mount. The GUI and CLI must use the same ACF storage environment to see the same grants. Task checkpoints and memory are not exposed.
+
+## Offline command-risk assessment
+
+Refresh a trusted VC executable in **CLI Tools** and open **Extensions → Offline command-risk assessment**. Hub calls `vc analyze` only when the CLI explicitly advertises that operation as read-only and offline. The report is a heuristic estimate, not an execution approval. No project configuration, credentials, provider request, generated command, or execution is involved. Older VC versions without `analyze` receive a compatibility error rather than falling back to `vc explain`.
+
+## Offline proposal prototype
+
+The Pair exclusion form and **CLI Tools → Local CLI descriptors** offer an optional offline assistant. It is a deterministic prototype, not a connected model. Try `exclude .docs-private/` or the exact label of an enabled local operation (for example, `Show top-level JSON keys`). The assistant can fill the exclude field or mark an existing tool action. It does not choose a write scope, open the file picker, preview changes, or execute any operation. Continue with the ordinary review, approval, or file selection yourself. Requests and suggestions are not saved or sent to a provider.
 
 ## License
 

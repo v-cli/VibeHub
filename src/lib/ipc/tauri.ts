@@ -42,7 +42,7 @@ import type {
 import type {
   PluginInfo,
   UnifiedSearchPage,
-  VcExplanation,
+  VcAssessment,
 } from "../../features/extensions/types";
 import type {
   HookPlan,
@@ -58,6 +58,54 @@ export const TASK_EVENT_CHANNEL = "task-event";
 
 /** Thin adapter reserved for Wave 2 command registration. */
 export const tauriIpc: IpcApi = {
+  relay: {
+    read: (request) => invoke("read_relay", { request }),
+    handoff: (request) => invoke("relay_handoff", { request }),
+    author: (request) => invoke("relay_author", { request }),
+    route: (request) => invoke("relay_route", { request }),
+    accountRemoval: (request) => invoke("relay_account_removal", { request }),
+    accountSave: (request) => invoke("relay_account_save", { request }),
+  },
+  acf: {
+    status: (projectId) => invoke("acf_project_status", { projectId }),
+    explain: (projectId, goal) =>
+      invoke("acf_context_explanation", { projectId, goal }),
+  },
+  proposals: {
+    draft: (context, message) =>
+      invoke("draft_workbench_proposal", { request: { context, message } }),
+  },
+  localTools: {
+    list: () => invoke("local_tool_inventory"),
+    enable: (toolId, manifestDigest) =>
+      invoke("enable_local_tool", { request: { toolId, manifestDigest } }),
+    disable: (toolId) => invoke("disable_local_tool", { toolId }),
+    pickAndRun: (toolId, operationId, manifestDigest) =>
+      invoke("pick_and_run_local_tool", {
+        toolId,
+        operationId,
+        manifestDigest,
+      }),
+  },
+  workbench: {
+    prepareRelayExclude: (request) =>
+      invoke("prepare_relay_exclude", { request }),
+    prepareVrExclude: (request) => invoke("prepare_vr_exclude", { request }),
+    discardVrExclude: (confirmationId) =>
+      invoke("discard_vr_exclude", { confirmationId }),
+    applyVrExclude: (confirmationId) =>
+      invoke("apply_vr_exclude", { confirmationId }),
+    listVrProfiles: () =>
+      invoke("read_workbench_operation", {
+        request: { operationId: "vr.profile.list" },
+      }),
+    previewVrExclude: (pairId, exclude) =>
+      invoke("read_workbench_operation", {
+        request: { operationId: "vr.profile.preview-exclude", pairId, exclude },
+      }),
+    read: (operationId) =>
+      invoke("read_workbench_operation", { request: { operationId } }),
+  },
   safetySnapshots: {
     verify: (projectId, recordId, requestId) =>
       invoke("verify_safety_snapshot", { projectId, recordId, requestId }),
@@ -251,8 +299,8 @@ export const tauriIpc: IpcApi = {
   },
   extensions: {
     listPlugins: () => invoke<ApiResult<PluginInfo[]>>("list_tool_plugins"),
-    explainCommand: (input) =>
-      invoke<ApiResult<VcExplanation>>("vc_explain_command", { input }),
+    analyzeCommand: (command) =>
+      invoke<ApiResult<VcAssessment>>("vc_analyze_command", { command }),
     search: (input) =>
       invoke<ApiResult<UnifiedSearchPage>>("vs_unified_search", { input }),
     cancelSearch: (taskId) =>
@@ -278,6 +326,8 @@ export const tauriIpc: IpcApi = {
       invoke<ApiResult<AutomationRun>>("run_automation_now", { definitionId }),
   },
   vibeRemote: {
+    diagnoseLocalIdentity: (pairId) =>
+      invoke("diagnose_local_git_identity", { pairId }),
     core: (
       operation: string,
       id?: string,
@@ -372,6 +422,14 @@ export const tauriIpc: IpcApi = {
       }),
   },
   snapshots: {
+    diagnose: (projectId) => invoke("diagnose_vv_catalog", { projectId }),
+    reviewSave: (projectId, tag, message) =>
+      invoke("review_vv_save", { projectId, tag, message }),
+    applySave: (confirmationId) => invoke("apply_vv_save", { confirmationId }),
+    discardSave: (confirmationId) =>
+      invoke("discard_vv_save", { confirmationId }),
+    previewSave: (projectId, tag) =>
+      invoke("preview_vv_save", { projectId, tag }),
     list: (query) =>
       invoke<ApiResult<SnapshotRecord[]>>("list_snapshots", { query }),
     get: (projectId, snapshotId) =>

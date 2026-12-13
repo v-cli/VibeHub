@@ -25,18 +25,10 @@ export function ExtensionsPage() {
     queryKey: queryKeys.extensions.plugins(),
     queryFn: () => ipc.extensions.listPlugins().then(unwrapResult),
   });
-  const [command, setCommand] = useState("git reset --hard HEAD~1");
-  const [keyReference, setKeyReference] = useState(
-    "keyring://providers/vc/default",
-  );
-  const explain = useMutation({
-    mutationFn: () =>
-      ipc.extensions
-        .explainCommand({
-          command,
-          providerKeyReference: keyReference || undefined,
-        })
-        .then(unwrapResult),
+  const [command, setCommand] = useState("");
+  const analysis = useMutation({
+    mutationFn: (text: string) =>
+      ipc.extensions.analyzeCommand(text).then(unwrapResult),
   });
   const [query, setQuery] = useState("VibeHub");
   const [sources, setSources] = useState<SearchSourceType[]>(sourceTypes);
@@ -136,13 +128,12 @@ export function ExtensionsPage() {
       <section className="extension-section vc-panel">
         <header>
           <div>
-            <span className="tool-command">vc explain</span>
-            <h2>{t("ExtensionsPage.commandExplanationAndRiskAnalysis")}</h2>
+            <span className="tool-command">vc analyze</span>
+            <h2>Offline command-risk assessment</h2>
           </div>
           <p>
-            {t(
-              "ExtensionsPage.analysisOnlyNothingIsExecutedGeneratedCommandsMustEnter",
-            )}
+            Local heuristics only. Hub does not send the command to a provider,
+            run it, or suggest executing it.
           </p>
         </header>
         <label>
@@ -150,58 +141,34 @@ export function ExtensionsPage() {
           <input
             aria-label={t("ExtensionsPage.commandToExplain")}
             value={command}
-            onChange={(event) => setCommand(event.target.value)}
-          />
-        </label>
-        <label>
-          {t("ui.providerKeyringReference")}{" "}
-          <input
-            aria-label={t("ui.providerKeyringReference")}
-            value={keyReference}
-            onChange={(event) => setKeyReference(event.target.value)}
+            maxLength={8192}
+            disabled={analysis.isPending}
+            onChange={(event) => {
+              setCommand(event.target.value);
+              analysis.reset();
+            }}
           />
         </label>
         <button
           className="primary-button"
           type="button"
-          onClick={() => explain.mutate()}
-          disabled={explain.isPending}
+          onClick={() => analysis.mutate(command)}
+          disabled={analysis.isPending || !command.trim()}
         >
           {t("ExtensionsPage.analyzeRisk")}
         </button>
-        {explain.isError && (
-          <p className="inline-error">
-            <code>
-              {(explain.error as { code?: string }).code ?? "SECURITY_BLOCKED"}
-            </code>
-          </p>
-        )}
-        {explain.data && (
-          <article className="vc-result" data-risk={explain.data.risk}>
+        {analysis.isError && <ErrorState error={analysis.error} />}
+        {analysis.data && (
+          <article className="vc-result" data-risk={analysis.data.risk}>
             <header>
-              <b>{explain.data.summary}</b>
-              <span>{explain.data.risk}</span>
+              <b>{analysis.data.summary}</b>
+              <span>{analysis.data.risk}</span>
             </header>
             <ul>
-              {explain.data.impact.map((impact) => (
+              {analysis.data.impact.map((impact) => (
                 <li key={impact}>{impact}</li>
               ))}
             </ul>
-            {explain.data.generatedCommand && (
-              <div className="command-preview">
-                <b>{t("ExtensionsPage.unifiedCommandPreviewNotExecuted")}</b>
-                <code>{explain.data.generatedCommand}</code>
-                <small>
-                  requiresPreview: true ·{" "}
-                  {t("ExtensionsPage.automaticExecutionIsBlockedByPolicy")}
-                </small>
-              </div>
-            )}
-            {explain.data.alternatives.map((alternative) => (
-              <p key={alternative.command}>
-                <code>{alternative.command}</code> — {alternative.reason}
-              </p>
-            ))}
           </article>
         )}
       </section>

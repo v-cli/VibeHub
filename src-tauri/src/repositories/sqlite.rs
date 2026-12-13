@@ -1,5 +1,5 @@
 use super::error::{RepositoryError, RepositoryResult};
-use super::migrations::{migrate, migration_plan, MigrationPlan};
+use super::migrations::{migrate, migrate_with_backup, migration_plan, MigrationPlan};
 use super::models::{
     AppSetting, AuditEntry, AuditPage, AuditQuery, GitAuthMethod, GitIdentity, Project,
     ProjectIndexEntry, ProjectIndexStats, ProjectMetadataUpdate, ProjectPage, ProjectPair,
@@ -55,25 +55,27 @@ impl SqliteRepository {
         if existed {
             verify_integrity(&connection)?;
         }
-        let plan = migration_plan(&connection)?;
-        let backup_path = if plan.requires_backup() {
+        let backup_path = migrate_with_backup(&mut connection, |plan| {
+            if !plan.requires_backup() {
+                return Ok(None);
+            }
             let directory = backup_directory.ok_or_else(|| {
                 RepositoryError::conflict(
                     "A backup directory is required before database migration.",
                 )
             })?;
             std::fs::create_dir_all(directory).map_err(RepositoryError::database)?;
-            let destination = unique_migration_backup_path(directory, plan.current_version)?;
-            connection
-                .backup(DatabaseName::Main, &destination, None)
-                .map_err(RepositoryError::database)?;
-            let backup = Connection::open(&destination).map_err(RepositoryError::database)?;
-            verify_integrity(&backup)?;
-            Some(destination)
-        } else {
-            None
-        };
-        migrate(&mut connection)?;
+            let destination = directory.join(format!(
+                "vibegui-schema-{}-pre-upgrade-{}.sqlite3",
+                plan.current_version,
+                Uuid::new_v4()
+            ));
+            let reader =
+                Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+                    .map_err(RepositoryError::database)?;
+            publish_backup(&reader, &destination, Some(plan.current_version))?;
+            Ok(Some(destination))
+        })?;
         verify_integrity(&connection)?;
         Ok((
             Self {
@@ -122,11 +124,8 @@ impl SqliteRepository {
         if let Some(parent) = destination.parent() {
             std::fs::create_dir_all(parent).map_err(RepositoryError::database)?;
         }
-        self.lock()?
-            .backup(DatabaseName::Main, destination, None)
-            .map_err(RepositoryError::database)?;
-        let backup = Connection::open(destination).map_err(RepositoryError::database)?;
-        verify_integrity(&backup)?;
+        let connection = self.lock()?;
+        publish_backup(&connection, destination, None)?;
         Ok(destination.to_path_buf())
     }
 
@@ -137,26 +136,56 @@ impl SqliteRepository {
     }
 }
 
-fn unique_migration_backup_path(
-    directory: &Path,
-    schema_version: i64,
-) -> RepositoryResult<PathBuf> {
-    for sequence in 0..10_000_u32 {
-        let suffix = if sequence == 0 {
-            String::new()
-        } else {
-            format!("-{sequence}")
-        };
-        let candidate = directory.join(format!(
-            "vibegui-schema-{schema_version}-pre-upgrade{suffix}.sqlite3"
-        ));
-        if !candidate.exists() {
-            return Ok(candidate);
+fn publish_backup(
+    connection: &Connection,
+    destination: &Path,
+    expected_schema: Option<i64>,
+) -> RepositoryResult<()> {
+    let directory = destination
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let staging = tempfile::tempdir_in(directory).map_err(RepositoryError::database)?;
+    let staged =
+        tempfile::NamedTempFile::new_in(staging.path()).map_err(RepositoryError::database)?;
+    // The staged file is private on Unix, and unlike the final filename it
+    // cannot be mistaken for a completed backup if copying or validation fails.
+    connection
+        .backup(DatabaseName::Main, staged.path(), None)
+        .map_err(RepositoryError::database)?;
+    {
+        // SQLite backup can inherit WAL mode from the source. Finalize and
+        // validate the private copy in DELETE mode so it stands alone.
+        let backup = Connection::open(staged.path()).map_err(RepositoryError::database)?;
+        let mode: String = backup
+            .query_row("PRAGMA journal_mode=DELETE", [], |row| row.get(0))
+            .map_err(RepositoryError::database)?;
+        if !mode.eq_ignore_ascii_case("delete") {
+            return Err(RepositoryError::database(
+                "Could not finalize a standalone database backup",
+            ));
+        }
+        verify_integrity(&backup)?;
+        if let Some(expected) = expected_schema {
+            if migration_plan(&backup)?.current_version != expected {
+                return Err(RepositoryError::conflict(
+                    "Schema changed during backup; close other VibeHub instances before upgrading.",
+                ));
+            }
         }
     }
-    Err(RepositoryError::conflict(
-        "A unique database migration backup path could not be allocated.",
-    ))
+    staged
+        .as_file()
+        .sync_all()
+        .map_err(RepositoryError::database)?;
+    staged.persist_noclobber(destination).map_err(|err| {
+        if err.error.kind() == std::io::ErrorKind::AlreadyExists {
+            RepositoryError::conflict("The database backup destination already exists.")
+        } else {
+            RepositoryError::database(err.error)
+        }
+    })?;
+    Ok(())
 }
 
 fn verify_integrity(connection: &Connection) -> RepositoryResult<()> {

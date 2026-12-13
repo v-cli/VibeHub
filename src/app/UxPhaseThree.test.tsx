@@ -48,6 +48,36 @@ async function selectExisting() {
   return result.data[0];
 }
 
+it("uses only the offline VC assessment route without provider keys or execution", async () => {
+  const analyze = vi
+    .spyOn(mockIpc.extensions, "analyzeCommand")
+    .mockResolvedValue(
+      success({
+        summary: "Local estimate only",
+        risk: "medium",
+        impact: ["Example risk signal"],
+        alternatives: [],
+        source: "local_heuristic",
+        executed: false,
+      }),
+    );
+  const execute = vi.spyOn(mockIpc.tools, "execute");
+  render(<App initialEntries={["/extensions"]} />);
+  const field = await screen.findByLabelText(
+    t("ExtensionsPage.commandToExplain"),
+  );
+  const button = screen.getByRole("button", {
+    name: t("ExtensionsPage.analyzeRisk"),
+  });
+  expect(button).toBeDisabled();
+  expect(screen.queryByLabelText(t("ui.providerKeyringReference"))).toBeNull();
+  fireEvent.change(field, { target: { value: "git status" } });
+  fireEvent.click(button);
+  await screen.findByText("Local estimate only");
+  expect(analyze).toHaveBeenCalledExactlyOnceWith("git status");
+  expect(execute).not.toHaveBeenCalled();
+});
+
 describe("phase three goal guide", () => {
   it("suggests cross-platform defaults without assuming macOS", () => {
     expect(defaultWorkspace("Windows NT").platform).toBe("windows");

@@ -853,18 +853,16 @@ describe("VC, VS, and plugins", () => {
     ).toBeInTheDocument();
   });
 
-  it("blocks direct VC execution and requires Keyring references", async () => {
+  it("reports unavailable offline VC without falling back to a provider", async () => {
     render(<App initialEntries={["/extensions"]} />);
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Analyze risk" }),
-    );
+    fireEvent.change(await screen.findByLabelText("Command to explain"), {
+      target: { value: "git status" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Analyze risk" }));
+    expect(await screen.findByText("DEPENDENCY_MISSING")).toBeInTheDocument();
     expect(
-      await screen.findByText(/permanently remove local data/i),
+      screen.getByText(/Hub does not send the command to a provider/),
     ).toBeInTheDocument();
-    expect(
-      screen.getByText(/automatic execution is blocked by policy/),
-    ).toBeInTheDocument();
-    expect(screen.getAllByText("git status --short").length).toBeGreaterThan(0);
   });
 
   it("labels VS sources and displays the remote privacy boundary", async () => {

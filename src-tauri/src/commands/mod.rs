@@ -83,6 +83,49 @@ pub fn list_snapshots(
 }
 
 #[tauri::command]
+pub async fn preview_vv_save(
+    state: State<'_, AppState>,
+    project_id: String,
+    tag: String,
+) -> Result<ApiResult<crate::integration::VvSavePreview>, String> {
+    Ok(state.preview_vv_save(&project_id, &tag).await)
+}
+
+#[tauri::command]
+pub async fn review_vv_save(
+    state: State<'_, AppState>,
+    project_id: String,
+    tag: String,
+    message: String,
+) -> Result<ApiResult<crate::integration::SaveReview>, String> {
+    Ok(state.review_vv_save(&project_id, &tag, &message).await)
+}
+
+#[tauri::command]
+pub async fn apply_vv_save(
+    state: State<'_, AppState>,
+    confirmation_id: Uuid,
+) -> Result<ApiResult<crate::integration::SaveOutcome>, String> {
+    Ok(state.apply_vv_save(confirmation_id).await)
+}
+
+#[tauri::command]
+pub fn discard_vv_save(state: State<'_, AppState>, confirmation_id: Uuid) -> ApiResult<bool> {
+    state.discard_vv_save(confirmation_id)
+}
+
+#[tauri::command]
+pub async fn diagnose_vv_catalog(
+    state: State<'_, AppState>,
+    project_id: String,
+) -> Result<ApiResult<crate::services::snapshot_catalog::CatalogDiagnosis>, String> {
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || state.diagnose_vv_catalog(&project_id))
+        .await
+        .map_err(|_| "VV catalog worker failed".into())
+}
+
+#[tauri::command]
 pub fn get_snapshot(
     state: State<'_, AppState>,
     project_id: String,
@@ -168,6 +211,216 @@ pub fn get_tool_capabilities(
     tool_id: String,
 ) -> ApiResult<Vec<String>> {
     state.tool_capabilities(&tool_id)
+}
+
+#[tauri::command]
+pub async fn read_workbench_operation(
+    state: State<'_, AppState>,
+    request: crate::services::workbench::ReadOperation,
+) -> Result<ApiResult<crate::services::workbench::ReadResponse>, String> {
+    Ok(state.read_workbench_operation(request).await)
+}
+
+#[tauri::command]
+pub async fn diagnose_local_git_identity(
+    state: State<'_, AppState>,
+    pair_id: String,
+) -> Result<ApiResult<crate::integration::LocalGitIdentity>, String> {
+    Ok(state.diagnose_local_git_identity(&pair_id).await)
+}
+
+#[tauri::command]
+pub async fn vc_analyze_command(
+    state: State<'_, AppState>,
+    command: String,
+) -> Result<ApiResult<crate::integration::VcAssessment>, String> {
+    Ok(state.analyze_vc_command(&command).await)
+}
+
+#[tauri::command]
+pub async fn acf_project_status(
+    state: State<'_, AppState>,
+    project_id: String,
+) -> Result<ApiResult<crate::adapters::acf::ProjectStatus>, String> {
+    Ok(state.acf_project_status(&project_id).await)
+}
+
+#[tauri::command]
+pub async fn acf_context_explanation(
+    state: State<'_, AppState>,
+    project_id: String,
+    goal: String,
+) -> Result<ApiResult<crate::adapters::acf::Explanation>, String> {
+    Ok(state.acf_context_explanation(&project_id, &goal).await)
+}
+
+#[tauri::command]
+pub fn draft_workbench_proposal(
+    state: State<'_, AppState>,
+    request: crate::services::proposals::ProposalRequest,
+) -> ApiResult<crate::services::proposals::Proposal> {
+    state.draft_workbench_proposal(request)
+}
+
+#[tauri::command]
+pub fn local_tool_inventory(
+    state: State<'_, AppState>,
+) -> ApiResult<crate::services::local_tools::Inventory> {
+    state.local_tool_inventory()
+}
+
+#[tauri::command]
+pub async fn enable_local_tool(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    request: crate::services::local_tools::EnableRequest,
+) -> Result<ApiResult<crate::services::local_tools::Inventory>, String> {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
+    let (label, binary) = match state.local_tool_review(&request).await {
+        Ok(review) => review,
+        Err(error) => return Ok(ApiResult::failure(error, Uuid::new_v4().to_string())),
+    };
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.dialog()
+        .message(label)
+        .title("VibeHub: enable local CLI")
+        .buttons(MessageDialogButtons::OkCancel)
+        .show(move |approved| {
+            let _ = tx.send(approved);
+        });
+    if !rx
+        .await
+        .map_err(|_| "Approval dialog unavailable".to_owned())?
+    {
+        return Ok(state.local_tool_inventory());
+    }
+    Ok(state.enable_local_tool(request, binary).await)
+}
+
+#[tauri::command]
+pub fn disable_local_tool(
+    state: State<'_, AppState>,
+    tool_id: String,
+) -> ApiResult<crate::services::local_tools::Inventory> {
+    state.disable_local_tool(&tool_id)
+}
+
+#[tauri::command]
+pub async fn pick_and_run_local_tool(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    tool_id: String,
+    operation_id: String,
+    manifest_digest: String,
+) -> Result<ApiResult<Option<crate::integration::LocalOutput>>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    // The IPC does not accept a file path: native user selection is required.
+    let title = match state.local_tool_operation_label(&tool_id, &operation_id, &manifest_digest) {
+        Ok(title) => title,
+        Err(error) => return Ok(ApiResult::failure(error, Uuid::new_v4().to_string())),
+    };
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.dialog()
+        .file()
+        .set_title(title)
+        .add_filter("JSON", &["json"])
+        .pick_file(move |file| {
+            let _ = tx.send(file);
+        });
+    let selection = rx
+        .await
+        .map_err(|_| "File chooser unavailable".to_owned())?;
+    let Some(selection) = selection else {
+        return Ok(ApiResult::success(None, Uuid::new_v4().to_string()));
+    };
+    let input_path = selection
+        .into_path()
+        .map_err(|_| "Select a local JSON file".to_owned())?;
+    Ok(state
+        .run_local_tool(crate::services::local_tools::RunRequest {
+            tool_id,
+            operation_id,
+            manifest_digest,
+            input_path,
+        })
+        .await)
+}
+
+#[tauri::command]
+pub async fn prepare_vr_exclude(
+    state: State<'_, AppState>,
+    request: crate::services::workbench::PrepareExclude,
+) -> Result<ApiResult<crate::services::workbench::PreparedExclude>, String> {
+    Ok(state.prepare_vr_exclude(request).await)
+}
+
+#[tauri::command]
+pub async fn prepare_relay_exclude(
+    state: State<'_, AppState>,
+    request: crate::services::workbench::PrepareRelayExclude,
+) -> Result<ApiResult<crate::services::workbench::PreparedExclude>, String> {
+    Ok(state.prepare_relay_exclude(request).await)
+}
+
+#[tauri::command]
+pub fn discard_vr_exclude(state: State<'_, AppState>, confirmation_id: Uuid) -> ApiResult<bool> {
+    state.discard_vr_exclude(confirmation_id)
+}
+
+#[tauri::command]
+pub async fn apply_vr_exclude(
+    state: State<'_, AppState>,
+    confirmation_id: Uuid,
+) -> Result<ApiResult<crate::services::workbench::VrProfile>, String> {
+    Ok(state.apply_vr_exclude(confirmation_id).await)
+}
+
+#[tauri::command]
+pub async fn read_relay(
+    state: State<'_, AppState>,
+    request: crate::integration::RelayRead,
+) -> Result<ApiResult<crate::integration::RelayReadout>, String> {
+    Ok(state.read_relay(request).await)
+}
+
+#[tauri::command]
+pub async fn relay_handoff(
+    state: State<'_, AppState>,
+    request: crate::integration::HandoffRequest,
+) -> Result<ApiResult<crate::integration::HandoffReadout>, String> {
+    Ok(state.relay_handoff(request).await)
+}
+
+#[tauri::command]
+pub async fn relay_author(
+    state: State<'_, AppState>,
+    request: crate::integration::AuthorRequest,
+) -> Result<ApiResult<crate::integration::AuthorReadout>, String> {
+    Ok(state.relay_author(request).await)
+}
+
+#[tauri::command]
+pub async fn relay_route(
+    state: State<'_, AppState>,
+    request: crate::integration::RouteRequest,
+) -> Result<ApiResult<crate::integration::RouteReadout>, String> {
+    Ok(state.relay_route(request).await)
+}
+
+#[tauri::command]
+pub async fn relay_account_removal(
+    state: State<'_, AppState>,
+    request: crate::integration::AccountRemovalRequest,
+) -> Result<ApiResult<crate::integration::AccountRemovalReadout>, String> {
+    Ok(state.relay_account_removal(request).await)
+}
+
+#[tauri::command]
+pub async fn relay_account_save(
+    state: State<'_, AppState>,
+    request: crate::integration::AccountSaveRequest,
+) -> Result<ApiResult<crate::integration::AccountSaveReadout>, String> {
+    Ok(state.relay_account_save(request).await)
 }
 
 /// VR Protocol 2 uses VR IDs and state; GUI SQLite IDs are deliberately not accepted.

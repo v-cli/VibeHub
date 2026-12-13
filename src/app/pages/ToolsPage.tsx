@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { ipc } from "../../lib/ipc";
 import { unwrapResult } from "../../lib/ipc/result";
 import { queryKeys } from "../../lib/query/keys";
@@ -10,6 +11,7 @@ import {
 } from "../components/AsyncStates";
 import { useState } from "react";
 import type { ToolInfo } from "../../lib/ipc/types";
+import { LocalToolsPanel } from "../../features/tools/LocalToolsPanel";
 import { CommandConsole } from "../../features/tools/CommandConsole";
 import { ToolCard } from "../components/ToolCard";
 import { Page } from "./DashboardPage";
@@ -72,8 +74,19 @@ export function ToolsPage() {
         selectedId &&
         (() => {
           const selected = query.data.find((tool) => tool.id === selectedId);
+          if (selected?.id === "acf") {
+            return (
+              <p>
+                ACF project access and source selection are read-only in Hub.{" "}
+                <Link to="/project-center" search={{}}>
+                  Open Project Center
+                </Link>
+              </p>
+            );
+          }
           return selected ? <CommandConsole tool={selected} /> : null;
         })()}
+      <LocalToolsPanel />
     </Page>
   );
 }
