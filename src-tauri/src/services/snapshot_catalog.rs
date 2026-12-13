@@ -573,7 +573,9 @@ mod tests {
         let metadata = dir.path().join(".v-cli/vv");
         fs::create_dir_all(&metadata).unwrap();
         let archive_root = tempdir().unwrap();
-        let store = archive_root.path().join("demo--id");
+        let store = fs::canonicalize(archive_root.path())
+            .unwrap()
+            .join("demo--id");
         fs::create_dir(&store).unwrap();
         let id = "c784ba9a-a55e-4d02-ae87-737201aa70c6";
         fs::write(

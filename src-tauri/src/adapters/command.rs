@@ -684,16 +684,19 @@ mod tests {
             "required": ["remoteName", "token"],
             "additionalProperties": false
         });
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp
+            .path()
+            .join("project 🚀 space")
+            .to_string_lossy()
+            .into_owned();
         let arguments = BTreeMap::from([
             (
                 "remoteName".to_owned(),
                 Value::String("mirror-🚀".to_owned()),
             ),
             ("token".to_owned(), Value::String("secret value".to_owned())),
-            (
-                "sourcePath".to_owned(),
-                Value::String("/tmp/project 🚀 space".to_owned()),
-            ),
+            ("sourcePath".to_owned(), Value::String(path.clone())),
         ]);
         let command = prepare_family_command(&spec(schema), context(&arguments)).unwrap();
         let args = command
@@ -702,7 +705,7 @@ mod tests {
             .map(|value| value.to_string_lossy())
             .collect::<Vec<_>>();
         assert!(args.iter().any(|value| value == "secret value"));
-        assert!(args.iter().any(|value| value == "/tmp/project 🚀 space"));
+        assert!(args.iter().any(|value| value == &path));
         assert!(!command.redacted_preview.contains("secret value"));
         assert!(command.redacted_preview.contains("***"));
         assert!(args.iter().any(|value| value == "--request-id"));

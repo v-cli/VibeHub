@@ -63,10 +63,10 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Block high-severity Node advisories
         run: pnpm audit --registry=https://registry.npmjs.org --prod --audit-level high
-      - name: Block high-severity Rust advisories
-        uses: rustsec/audit-check@v2
-        with:
-          working-directory: src-tauri
+      - name: Install locked Rust advisory scanner
+        run: cargo install cargo-audit --version 0.22.0 --locked --no-default-features
+      - name: Block known Rust vulnerabilities
+        run: cargo audit --file src-tauri/Cargo.lock
       - name: Node dependency license allowlist
         run: pnpm licenses:check
       - name: Rust dependency license/source policy

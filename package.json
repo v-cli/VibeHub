@@ -4,7 +4,7 @@
   "license": "Apache-2.0",
   "repository": "https://github.com/v-cli/VibeHub",
   "private": true,
-  "version": "0.2.0-alpha.6",
+  "version": "0.2.0-alpha.7",
   "type": "module",
   "packageManager": "pnpm@11.20.0",
   "scripts": {

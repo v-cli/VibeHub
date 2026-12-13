@@ -1558,12 +1558,14 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     struct FailingCommit {
         state: MemoryManifest,
         conflict: bool,
         committed_before_error: bool,
         calls: std::sync::atomic::AtomicUsize,
     }
+    #[cfg(unix)]
     impl SyncManifestRepository for FailingCommit {
         fn get_sync_manifest(&self, pair: &str) -> RepositoryResult<Option<StoredSyncManifest>> {
             self.state.get_sync_manifest(pair)
@@ -1593,6 +1595,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn commit_failures_retain_reconcilable_evidence_and_block_retry() {
         use super::super::{
@@ -1790,6 +1793,7 @@ mod tests {
         assert!(!rejected.exists());
     }
 
+    #[cfg(unix)]
     #[test]
     fn changes_during_snapshot_abort_before_sync_mutation() {
         struct EditingSnapshot {
@@ -1835,6 +1839,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn real_snapshot_preserves_destination_before_apply() {
         let (temp, _source, target, context, plan) = setup();
@@ -1867,6 +1872,7 @@ mod tests {
         assert_eq!(fs::read(target.join("modified.txt")).unwrap(), b"private");
     }
 
+    #[cfg(unix)]
     #[test]
     fn requested_snapshot_cannot_succeed_through_noop_provider() {
         let (_temp, _source, target, context, plan) = setup();
@@ -1890,6 +1896,7 @@ mod tests {
             .is_empty());
     }
 
+    #[cfg(unix)]
     #[test]
     fn applies_selected_files_with_metacharacters_and_never_deletes_by_default() {
         let (_temp, _source, target, context, plan) = setup();
@@ -1925,6 +1932,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn manifest_original_evidence_exists_before_any_target_mutation() {
         let (_temp, _source, target, context, plan) = setup();
@@ -1955,6 +1963,7 @@ mod tests {
         assert!(manifests.0.lock().unwrap().is_none());
     }
 
+    #[cfg(unix)]
     #[test]
     fn sensitive_env_is_never_selectable_but_does_not_block_safe_files() {
         let (_temp, source, target, context, _plan) = setup();
@@ -1990,6 +1999,7 @@ mod tests {
         assert_eq!(failure.code, ErrorCode::SecurityBlocked);
     }
 
+    #[cfg(unix)]
     #[test]
     fn active_review_scope_blocks_apply_without_target_or_manifest_changes() {
         let (_temp, _source, target, context, plan) = setup();
@@ -2009,6 +2019,7 @@ mod tests {
             .is_empty());
     }
 
+    #[cfg(unix)]
     #[test]
     fn unfinished_recovery_blocks_new_apply_before_target_mutation() {
         let (_temp, _source, target, context, plan) = setup();
@@ -2048,6 +2059,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn cancellation_before_write_preserves_target() {
         let (_temp, _source, target, context, plan) = setup();
@@ -2067,6 +2079,7 @@ mod tests {
         assert_eq!(fs::read(target.join("modified.txt")).unwrap(), original);
     }
 
+    #[cfg(unix)]
     #[test]
     fn interruption_after_first_replacement_rolls_back_original_hashes() {
         use std::sync::atomic::{AtomicUsize, Ordering};
@@ -2095,6 +2108,21 @@ mod tests {
             original_modified
         );
         assert!(!target.join("safe ; $(name).txt").exists());
+    }
+
+    #[cfg(not(unix))]
+    #[test]
+    fn apply_without_cross_process_lock_preserves_target_and_manifest() {
+        let (_temp, _source, target, context, plan) = setup();
+        let manifests = MemoryManifest::default();
+        let confirmations = ConfirmationStore::default();
+        let service =
+            SyncApplyService::new(&manifests, &confirmations, &NoopSnapshot, &NoopApplyAudit);
+        let input = request(&service, context, plan, vec!["modified.txt".into()]);
+        let error = service.apply(input, false, &|| false).unwrap_err();
+        assert_eq!(error.code, ErrorCode::Conflict);
+        assert_eq!(fs::read(target.join("modified.txt")).unwrap(), b"git old");
+        assert!(manifests.get_sync_manifest("pair-1").unwrap().is_none());
     }
 
     #[cfg(unix)]

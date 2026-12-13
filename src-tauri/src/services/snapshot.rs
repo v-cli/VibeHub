@@ -395,7 +395,8 @@ mod tests {
             "id": "snap-1", "createdAt": "2026-08-22T10:00:00Z", "label": "safe",
             "description": null, "fileCount": 2, "totalBytes": 10
         }])));
-        let snapshots = service.list(Path::new("/tmp/project")).await.unwrap();
+        let project = tempfile::tempdir().unwrap();
+        let snapshots = service.list(project.path()).await.unwrap();
         assert_eq!(snapshots[0].id, "snap-1");
         assert!(!serde_json::to_string(&snapshots).unwrap().contains("body"));
     }
@@ -403,8 +404,9 @@ mod tests {
     #[tokio::test]
     async fn restore_is_preview_only() {
         let (service, calls) = service(Ok(json!({"affected": 1})));
+        let project = tempfile::tempdir().unwrap();
         service
-            .preview_restore(Path::new("/tmp/project"), "snap-1")
+            .preview_restore(project.path(), "snap-1")
             .await
             .unwrap();
         assert_eq!(
@@ -429,7 +431,8 @@ mod tests {
                 Value::String("SNAPSHOT_STORE_OFFLINE".to_owned()),
             )])),
         }));
-        let error = service.list(Path::new("/tmp/project")).await.unwrap_err();
+        let project = tempfile::tempdir().unwrap();
+        let error = service.list(project.path()).await.unwrap_err();
         assert!(!format!("{error:?}").contains(private));
         assert!(error.details.unwrap().contains_key("recoverySuggestion"));
     }

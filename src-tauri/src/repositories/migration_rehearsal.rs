@@ -91,10 +91,13 @@ fn assert_legacy_readable(db: &Path, expected_marker: i64) {
 #[tokio::test]
 async fn migration_rehearsal_upgrades_and_restores_disposable_v8_copy() {
     let temp = tempfile::tempdir().unwrap();
-    let tree = temp.path().join("private project");
-    let git_tree = temp.path().join("git tree");
-    let legacy = temp.path().join("source.sqlite3");
-    let working = temp.path().join("working");
+    // macOS may expose the temporary root through a /var symlink. Use its real
+    // path for the fixture; production snapshot checks still reject links.
+    let root = fs::canonicalize(temp.path()).unwrap();
+    let tree = root.join("private project");
+    let git_tree = root.join("git tree");
+    let legacy = root.join("source.sqlite3");
+    let working = root.join("working");
     for dir in [&tree, &git_tree, &working] {
         fs::create_dir(dir).unwrap();
     }

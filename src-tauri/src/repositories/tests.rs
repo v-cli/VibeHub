@@ -334,6 +334,7 @@ fn existing_database_is_backed_up_before_schema_upgrade() {
         migration_plan(&backup_connection).unwrap().current_version,
         5
     );
+    drop(backup_connection);
     drop(repository);
     fs::remove_dir_all(directory).unwrap();
 }
@@ -510,8 +511,9 @@ fn changing_workspace_path_rebases_indexed_projects() {
     repository.update_workspace_root(&root).unwrap();
 
     let rebased = repository.get_project("inside").unwrap().unwrap();
-    assert_eq!(rebased.path, "/roots/root-rebased/project");
-    assert_eq!(rebased.path_key, "/roots/root-rebased/project");
+    let expected = std::path::Path::new("/roots/root-rebased").join("project");
+    assert_eq!(std::path::Path::new(&rebased.path), expected);
+    assert_eq!(std::path::Path::new(&rebased.path_key), expected);
     assert!(rebased.missing);
     assert_eq!(
         repository
