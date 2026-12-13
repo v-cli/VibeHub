@@ -25,6 +25,12 @@ allow = [
   "Zlib",
 ]
 
+# target-lexicon grants the LLVM exception on top of Apache-2.0.
+[[licenses.exceptions]]
+name = "target-lexicon"
+version = "=0.12.16"
+allow = ["Apache-2.0 WITH LLVM-exception"]
+
 [bans]
 multiple-versions = "allow"
 wildcards = "deny"

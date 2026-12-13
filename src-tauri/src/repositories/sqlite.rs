@@ -14,7 +14,9 @@ use super::traits::{
     WorkspaceRootRepository,
 };
 use rusqlite::types::{Type, Value as SqlValue};
-use rusqlite::{params, params_from_iter, Connection, DatabaseName, OptionalExtension, Row};
+use rusqlite::{
+    backup::NO_PROGRESS, params, params_from_iter, Connection, OptionalExtension, Row, MAIN_DB,
+};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
@@ -151,7 +153,7 @@ fn publish_backup(
     // The staged file is private on Unix, and unlike the final filename it
     // cannot be mistaken for a completed backup if copying or validation fails.
     connection
-        .backup(DatabaseName::Main, staged.path(), None)
+        .backup(MAIN_DB, staged.path(), NO_PROGRESS)
         .map_err(RepositoryError::database)?;
     {
         // SQLite backup can inherit WAL mode from the source. Finalize and
