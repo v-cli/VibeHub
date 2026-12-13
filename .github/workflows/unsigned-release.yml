@@ -91,7 +91,7 @@ jobs:
         run: |
           pnpm tauri build --ci --target universal-apple-darwin --bundles app,dmg -- --locked
           app=src-tauri/target/universal-apple-darwin/release/bundle/macos/VibeHub.app
-          lipo -verify_arch x86_64 arm64 "$app/Contents/MacOS/VibeHub"
+          lipo "$app/Contents/MacOS/VibeHub" -verify_arch x86_64 arm64
           codesign --verify --deep --strict "$app"
       - name: Stage expected installers and checksums
         shell: bash
