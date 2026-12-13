@@ -1,0 +1,143 @@
+name: unsigned test release
+
+on:
+  push:
+    tags: ["v*-unsigned"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: unsigned-release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  quality:
+    name: exact release commit quality
+    uses: ./.github/workflows/quality.yml
+
+  build:
+    needs: quality
+    name: test installers / ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-x64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            bundles: msi,nsis
+            extensions: msi,exe
+          - platform: macos-universal
+            os: macos-latest
+            target: universal-apple-darwin
+            bundles: app,dmg
+            extensions: dmg
+          - platform: linux-x64
+            os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            bundles: appimage,deb,rpm
+            extensions: AppImage,deb,rpm
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Match tag to the product versions
+        shell: python
+        run: |
+          import json, os, pathlib, tomllib
+          root = pathlib.Path('.')
+          versions = [json.loads((root / p).read_text())['version'] for p in ('package.json', 'src-tauri/tauri.conf.json')]
+          versions.append(tomllib.loads((root / 'src-tauri/Cargo.toml').read_text())['package']['version'])
+          if len(set(versions)) != 1 or os.environ['GITHUB_REF_NAME'] != 'v' + versions[0] or not versions[0].endswith('-unsigned'):
+              raise SystemExit(f'Tag does not match the unsigned product versions: {versions}')
+      - name: Install Linux bundle dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf rpm
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+      - run: npm install --global pnpm@11.20.0
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.89.0
+      - name: Install macOS Intel and Apple Silicon targets
+        if: runner.os == 'macOS'
+        run: rustup target add x86_64-apple-darwin aarch64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: pnpm install --frozen-lockfile
+      - name: Build unsigned Windows and Linux installers
+        if: runner.os != 'macOS'
+        shell: bash
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: pnpm tauri build --ci --no-sign --target "${{ matrix.target }}" --bundles "${{ matrix.bundles }}" -- --locked
+      - name: Build macOS installers with ad-hoc signing only
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          APPLE_SIGNING_IDENTITY: "-"
+        run: |
+          pnpm tauri build --ci --target universal-apple-darwin --bundles app,dmg -- --locked
+          app=src-tauri/target/universal-apple-darwin/release/bundle/macos/VibeHub.app
+          lipo -verify_arch x86_64 arm64 "$app/Contents/MacOS/VibeHub"
+          codesign --verify --deep --strict "$app"
+      - name: Stage expected installers and checksums
+        shell: bash
+        run: |
+          node scripts/release/stage-test-bundles.mjs \
+            "src-tauri/target/${{ matrix.target }}/release/bundle" \
+            release-assets "${{ matrix.platform }}" "${{ matrix.extensions }}"
+          node tests/scripts/scan-artifacts.mjs release-assets
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vibehub-test-${{ matrix.platform }}
+          path: release-assets/
+          if-no-files-found: error
+          retention-days: 30
+
+  publish:
+    name: stage test release draft
+    needs: [quality, build]
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: vibehub-test-*
+          path: artifacts
+      - name: Verify installer checksums before staging
+        shell: bash
+        run: |
+          for platform in linux-x64 macos-universal windows-x64; do
+            (cd "artifacts/vibehub-test-$platform" && sha256sum --strict --check "SHA256SUMS-$platform.txt")
+          done
+      - name: Stage installers without marking the draft as Latest
+        uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          prerelease: false
+          make_latest: "false"
+          name: "VibeHub ${{ github.ref_name }} (unsigned test build)"
+          body: |
+            **Test build. Not a production-signed release. No automatic updater.**
+
+            - Windows x64: unsigned MSI and NSIS installers. SmartScreen or Smart App Control may block installation.
+            - macOS (Apple Silicon and Intel): ad-hoc signed only, not Developer ID signed or notarized. Gatekeeper may block launch.
+            - Linux x64: unsigned AppImage, deb and rpm. Check the download with the platform's SHA256SUMS file.
+
+            Verify checksums before opening the installers. A checksum does not authenticate a publisher. Use disposable test data. Reviewed Relay account writes require a compatible VibeRemote CLI on Linux.
+          files: artifacts/vibehub-test-*/*
+          fail_on_unmatched_files: true

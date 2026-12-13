@@ -10,7 +10,7 @@ on:
         type: choice
         options: [stable, staged]
   push:
-    tags: ["v*"]
+    tags: ["v*", "!v*-unsigned"]
 
 permissions:
   contents: read
