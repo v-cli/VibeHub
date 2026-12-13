@@ -429,9 +429,22 @@ export function DesktopDesk({
         <p className="relay-kicker">RELAY PASS · DESKTOP</p>
         <h2>{project.name}</h2>
         <p>
-          Read-only diagnostics and reviewed local changes only. Remote account
-          bindings are preview-only; reviewed unlinking is local.
+          Check for a paired Git worktree before a handoff, or work with local
+          archives without a Pair. Relay does not stage, commit, or push a
+          handoff.
         </p>
+        <div className="relay-row">
+          <button
+            className="relay-primary"
+            disabled={!ready || matches.isFetching}
+            onClick={() => {
+              setPairId("");
+              void matches.refetch();
+            }}
+          >
+            Check Pair registry
+          </button>
+        </div>
       </section>
       {receipt && (
         <section className="relay-panel" aria-label="Latest local receipt">
@@ -498,15 +511,6 @@ export function DesktopDesk({
           Matches the canonical registered private root only. Pair names and
           legacy Hub IDs are not used.
         </p>
-        <button
-          disabled={!ready || matches.isFetching}
-          onClick={() => {
-            setPairId("");
-            void matches.refetch();
-          }}
-        >
-          Check Pair registry
-        </button>
         {matches.isFetching && (
           <p role="status">Matching the selected project…</p>
         )}

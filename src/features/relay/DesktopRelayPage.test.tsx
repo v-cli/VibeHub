@@ -93,6 +93,35 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+it("opens the real desktop on the Relay homepage and keeps project selection there", async () => {
+  await open("/");
+  expect(
+    screen.getByRole("heading", { level: 1, name: "Handoff desk" }),
+  ).toBeVisible();
+  expect(document.querySelector(".sidebar")).toBeNull();
+  expect(
+    screen.queryByRole("complementary", { name: "Configuration assistant" }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.getByRole("heading", { name: "Select a registered project" }),
+  ).toBeVisible();
+  await context().findByRole("option", { name: /First/ });
+  fireEvent.change(context().getByLabelText("Project"), {
+    target: { value: first.id },
+  });
+  expect(await screen.findByRole("heading", { name: "First" })).toBeVisible();
+  fireEvent.click(
+    screen.getByRole("button", { name: "Open offline simulation" }),
+  );
+  expect(
+    screen.getByRole("complementary", { name: "Configuration assistant" }),
+  ).toBeVisible();
+  fireEvent.click(
+    screen.getByRole("button", { name: "Return to desktop Relay" }),
+  );
+  expect(await screen.findByRole("heading", { name: "First" })).toBeVisible();
+});
+
 it(
   "reviews offline account removal, blocks incomplete coverage, and records a device receipt",
   { timeout: 15000 },

@@ -33,7 +33,7 @@ afterEach(() => {
 
 describe("application routes", () => {
   it.each([
-    ["/", "Dashboard"],
+    ["/dashboard", "Dashboard"],
     ["/workspaces", "Workspaces"],
     ["/projects", "Projects"],
     ["/pairs", "VibeRemote · Pairs"],
@@ -58,6 +58,37 @@ describe("application routes", () => {
       path === "/tools" ? "page-compact" : "page-comfortable",
     );
   });
+
+  it.each(["/", "/relay"])(
+    "opens the independent Relay workbench at %s",
+    async (path) => {
+      const workspaces = vi.spyOn(mockIpc.workspaces, "list");
+      render(<App initialEntries={[path]} />);
+      const title = await screen.findByRole("heading", {
+        level: 1,
+        name: "Handoff desk",
+      });
+      expect(title.closest("main")).toHaveClass("relay-content");
+      expect(
+        screen.queryByRole("navigation", { name: "Main navigation" }),
+      ).not.toBeInTheDocument();
+      expect(document.querySelector(".app-shell, .sidebar")).toBeNull();
+      expect(workspaces).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: "Journal" }));
+      expect(
+        screen.getByRole("heading", { level: 1, name: "Journal" }),
+      ).toBeVisible();
+      fireEvent.click(screen.getByRole("link", { name: "Settings" }));
+      expect(
+        await screen.findByRole("heading", { level: 1, name: "Settings" }),
+      ).toBeVisible();
+      fireEvent.click(screen.getByRole("link", { name: "Relay" }));
+      expect(
+        await screen.findByRole("heading", { level: 1, name: "Handoff desk" }),
+      ).toBeVisible();
+      expect(document.querySelector(".sidebar")).toBeNull();
+    },
+  );
 
   it("keeps CLI detection in the title row without the GitHub dependency panel", async () => {
     render(<App initialEntries={["/tools"]} />);
@@ -180,7 +211,7 @@ describe("application routes", () => {
         },
       ],
     });
-    render(<App initialEntries={["/"]} />);
+    render(<App initialEntries={["/dashboard"]} />);
     expect(
       await screen.findByRole("heading", {
         name: "Sync recovery requires review",
@@ -222,7 +253,7 @@ describe("application routes", () => {
         ],
       },
     });
-    render(<App initialEntries={["/"]} />);
+    render(<App initialEntries={["/dashboard"]} />);
     const select = await screen.findByRole("combobox", {
       name: "Recovery record",
     });
@@ -283,7 +314,7 @@ describe("application routes", () => {
       ...fixture,
       data: true,
     });
-    render(<App initialEntries={["/"]} />);
+    render(<App initialEntries={["/dashboard"]} />);
     fireEvent.change(
       await screen.findByRole("combobox", { name: "Recovery record" }),
       {
@@ -322,7 +353,7 @@ describe("application routes", () => {
 
   it("does not call unregistered snapshot IPC while bootstrapping the dashboard", async () => {
     const snapshots = vi.spyOn(mockIpc.snapshots, "list");
-    render(<App initialEntries={["/"]} />);
+    render(<App initialEntries={["/dashboard"]} />);
     expect(
       await screen.findByRole("heading", { level: 1, name: "Dashboard" }),
     ).toBeInTheDocument();
@@ -330,7 +361,7 @@ describe("application routes", () => {
   });
 
   it("defaults to Version & Delivery when workspaces and projects are configured", async () => {
-    render(<App initialEntries={["/"]} />);
+    render(<App initialEntries={["/dashboard"]} />);
     const resources = await screen.findByRole("button", { name: "Resources" });
     const delivery = screen.getByRole("button", { name: "Version & Delivery" });
     const toolsGroup = screen.getByRole("button", {
@@ -346,7 +377,7 @@ describe("application routes", () => {
     ).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Dashboard" })).toHaveAttribute(
       "href",
-      "/",
+      "/dashboard",
     );
     expect(screen.getByRole("link", { name: "Settings" })).toHaveAttribute(
       "href",
@@ -390,7 +421,7 @@ describe("application routes", () => {
       requestId: "empty-projects",
     }));
 
-    render(<App initialEntries={["/"]} />);
+    render(<App initialEntries={["/dashboard"]} />);
 
     const resources = await screen.findByRole("button", { name: "Resources" });
     const delivery = screen.getByRole("button", { name: "Version & Delivery" });

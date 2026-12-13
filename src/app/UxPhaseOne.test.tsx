@@ -45,7 +45,7 @@ describe("phase one UX with VR core", () => {
       requestId: "test",
     });
     const oldPlan = vi.spyOn(mockIpc.pairs, "createPlan");
-    render(<App initialEntries={["/"]} />);
+    render(<App initialEntries={["/dashboard"]} />);
     const section = await screen.findByRole("region", { name: t("ui.pair") });
     expect(
       await within(section).findByText(t("ux.notConfigured")),
@@ -67,7 +67,7 @@ describe("phase one UX with VR core", () => {
       warnings: [],
       requestId: "ux",
     });
-    render(<App initialEntries={["/"]} />);
+    render(<App initialEntries={["/dashboard"]} />);
     const section = await screen.findByRole("region", { name: t("project") });
     expect(await within(section).findByText("IO_ERROR")).toBeInTheDocument();
     expect(
@@ -151,7 +151,7 @@ describe("phase one UX with VR core", () => {
 
   it("gives collapsed navigation independent names and focus tooltip content", async () => {
     useUiStore.setState({ sidebarCollapsed: true });
-    render(<App initialEntries={["/"]} />);
+    render(<App initialEntries={["/dashboard"]} />);
     const nav = await screen.findByRole("navigation");
     const link = within(nav).getByRole("link", { name: t("localSync") });
     expect(link).toHaveAttribute("aria-label", t("localSync"));

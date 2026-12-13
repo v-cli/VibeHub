@@ -21,21 +21,28 @@ import { AutomationPage } from "../../features/automation/AutomationPage";
 import { RelayEntry } from "../../features/relay/RelayEntry";
 
 const rootRoute = createRootRoute({ component: AppLayout });
+const validateRelaySearch = (
+  search: Record<string, unknown>,
+): { projectId?: string } => ({
+  projectId:
+    typeof search.projectId === "string" ? search.projectId : undefined,
+});
 const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/",
-  component: DashboardPage,
+  validateSearch: validateRelaySearch,
+  component: RelayEntry,
 });
 const relayRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/relay",
-  validateSearch: (
-    search: Record<string, unknown>,
-  ): { projectId?: string } => ({
-    projectId:
-      typeof search.projectId === "string" ? search.projectId : undefined,
-  }),
+  validateSearch: validateRelaySearch,
   component: RelayEntry,
+});
+const dashboardRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/dashboard",
+  component: DashboardPage,
 });
 const gettingStartedRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -133,6 +140,7 @@ const settingsRoute = createRoute({
 const routeTree = rootRoute.addChildren([
   indexRoute,
   relayRoute,
+  dashboardRoute,
   gettingStartedRoute,
   workspacesRoute,
   projectsRoute,

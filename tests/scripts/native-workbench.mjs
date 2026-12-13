@@ -155,6 +155,13 @@ try {
   );
   assert.ok(version, "production Tauri IPC did not respond");
   console.log(`PASS native WebKitGTK app and production IPC (${version})`);
+  await waitFor(
+    () =>
+      evaluate(
+        "return Boolean(document.querySelector('main.relay-content h1') && !document.querySelector('.sidebar'))",
+      ),
+    "independent Relay home",
+  );
   await evaluate("location.hash = '/tools';");
   await waitFor(() => visible(manifest.label), "dynamic descriptor discovery");
   assert.equal(
@@ -242,10 +249,13 @@ try {
     },
   });
   await evaluate(
-    "location.hash = '/relay?projectId=' + encodeURIComponent(arguments[0]);",
+    "location.hash = '/?projectId=' + encodeURIComponent(arguments[0]);",
     project.id,
   );
-  await waitFor(() => visible("Reviewed local changes"), "native Relay route");
+  await waitFor(
+    () => visible("Reviewed local changes"),
+    "native Relay home with a project",
+  );
   const inventory = await invoke("read_relay", { request: { kind: "tools" } });
   assert.equal(inventory.kind, "tools");
   assert.equal(

@@ -6,9 +6,11 @@ VibeHub is the local desktop control panel for the v-cli family. It uses CLI too
 
 Download the installer for your platform from [VibeHub Releases](https://github.com/v-cli/VibeHub/releases). Check the release notes for supported systems, signatures, and checksums. The application ID is `com.v-cli.vibehub`; it does not import or delete data from earlier test IDs.
 
-1. Open Tools and verify the CLI paths and versions. Install system Git and `vr` for Protocol 2 workflows, `vv` for archives, and `gh` for browser-based GitHub authorization.
-2. Add your local workspace, then pair the private project with a separate Git working tree. Pairing does not copy files or create a remote.
-3. Preview the sync and review its paths and conflicts before applying. Sync only updates the working tree; it does not stage, commit, or push. Review `git diff` and verify the remote, branch, and account before publishing.
+VibeHub opens the **Relay** workbench: **Desk**, **Journal**, **Agents & Tools**, and **Accounts**. Use **More** to reach project and workspace management or the previous Dashboard. A browser development session uses sample data; the desktop uses registered local projects and offers a separate offline simulation.
+
+1. Open **Agents & Tools** to inspect the local inventory. Install system Git and `vr` for Protocol 2 workflows, `vv` for archives, and `gh` for browser-based GitHub authorization. Use **More → CLI Tools** to approve or refresh tools when needed.
+2. Add a local workspace and register a project, then pick it in **Desk**. Local archives do not require a Git Pair. To hand off files, pair the private project with a separate Git working tree; pairing does not copy files or create a remote.
+3. Review handoff paths and conflicts before applying. Handoff only updates the working tree; it does not stage, commit, or push. Review the final Git diff and verify the remote, branch, and account before publishing.
 
 ## Development
 

@@ -79,13 +79,11 @@ const icons: Record<string, ReactNode> = {
 type NavGroupId = "resources" | "delivery" | "automation";
 
 export function AppLayout() {
-  const { t, locale } = useI18n();
+  const { locale } = useI18n();
   const pathname = useRouterState({
     select: (state) => state.location.pathname,
   });
   const theme = useUiStore((state) => state.theme);
-  const collapsed = useUiStore((state) => state.sidebarCollapsed);
-  const toggleSidebar = useUiStore((state) => state.toggleSidebar);
 
   useEffect(() => {
     document.documentElement.lang = locale;
@@ -104,8 +102,28 @@ export function AppLayout() {
     return () => media?.removeEventListener?.("change", apply);
   }, [theme]);
 
+  const route = pathname.replace(/\/+$/, "");
+  return (
+    <RelaySessionProvider>
+      {route === "" || route === "/relay" ? (
+        <Outlet />
+      ) : (
+        <LegacyLayout pathname={pathname} />
+      )}
+    </RelaySessionProvider>
+  );
+}
+
+function LegacyLayout({ pathname }: { pathname: string }) {
+  const { t } = useI18n();
+  const collapsed = useUiStore((state) => state.sidebarCollapsed);
+  const toggleSidebar = useUiStore((state) => state.toggleSidebar);
   const directNavItems = {
-    dashboard: { to: "/", label: t("dashboard"), icon: icons.dashboard },
+    dashboard: {
+      to: "/dashboard",
+      label: t("dashboard"),
+      icon: icons.dashboard,
+    },
     settings: {
       to: "/settings",
       label: t("settings"),
@@ -172,7 +190,7 @@ export function AppLayout() {
   const routeGroup = groupForPath(pathname);
   const navigationConfig = useQuery({
     queryKey: ["navigation", "configuration-state"],
-    enabled: routeGroup === null && pathname.replace(/\/+$/, "") !== "/relay",
+    enabled: routeGroup === null,
     queryFn: async () => {
       const [workspaceResult, visibleProjectResult, hiddenProjectResult] =
         await Promise.all([
@@ -234,7 +252,7 @@ export function AppLayout() {
             <span className="nav-label">{directNavItems.dashboard.label}</span>
           </Link>
           <Link
-            to="/relay"
+            to="/"
             aria-label="Relay"
             title="Relay"
             data-tooltip="Relay"
@@ -326,9 +344,7 @@ export function AppLayout() {
         </div>
       </aside>
       <main className="main-content">
-        <RelaySessionProvider>
-          <Outlet />
-        </RelaySessionProvider>
+        <Outlet />
       </main>
     </div>
   );

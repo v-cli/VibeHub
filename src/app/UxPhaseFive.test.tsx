@@ -79,7 +79,7 @@ it("restores navigation from recent history and uses backend favorites", async (
   await mockIpc.projects.setFavorite(project.id, true);
   rememberProject(project.id);
   const list = vi.spyOn(mockIpc.projects, "list");
-  render(<App initialEntries={["/"]} />);
+  render(<App initialEntries={["/dashboard"]} />);
   const section = await screen.findByRole("region", {
     name: "Return to your projects",
   });
@@ -98,7 +98,7 @@ it("clears visit history without removing favorites or the selected project", as
   rememberProject(project.id);
   localStorage.setItem("vibegui:selected-project", project.id);
   const favorite = vi.spyOn(mockIpc.projects, "setFavorite");
-  render(<App initialEntries={["/"]} />);
+  render(<App initialEntries={["/dashboard"]} />);
   fireEvent.click(
     await screen.findByRole("button", { name: "Clear recent visits" }),
   );
@@ -111,7 +111,7 @@ it("clears visit history without removing favorites or the selected project", as
 });
 it("does not substitute a different project for a failed recent lookup", async () => {
   rememberProject("deleted");
-  render(<App initialEntries={["/"]} />);
+  render(<App initialEntries={["/dashboard"]} />);
   const section = await screen.findByRole("region", {
     name: "Return to your projects",
   });
@@ -130,7 +130,7 @@ it("does not expose hidden recent projects as resumable navigation", async () =>
     warnings: [],
     requestId: "test",
   });
-  render(<App initialEntries={["/"]} />);
+  render(<App initialEntries={["/dashboard"]} />);
   const section = await screen.findByRole("region", {
     name: "Return to your projects",
   });
@@ -150,7 +150,7 @@ it("keeps history on transient lookup failure and allows read-only retry", async
     warnings: [],
     requestId: "test",
   });
-  render(<App initialEntries={["/"]} />);
+  render(<App initialEntries={["/dashboard"]} />);
   const section = await screen.findByRole("region", {
     name: "Return to your projects",
   });

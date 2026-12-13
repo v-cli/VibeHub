@@ -27,7 +27,7 @@ const check = () => click("Check scope");
 const confirm = () => click("Confirm simulated changes");
 async function open() {
   render(<App initialEntries={["/relay"]} />);
-  await screen.findByRole("heading", { level: 1, name: "Relay" });
+  await screen.findByRole("heading", { level: 1, name: "Handoff desk" });
 }
 beforeEach(() => {
   localStorage.clear();

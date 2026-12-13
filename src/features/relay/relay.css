@@ -1,32 +1,66 @@
 .relay-page {
+  --bg: #f5f4f9;
+  --surface: #fff;
+  --surface-soft: #f4f2fa;
+  --surface-hover: #eeebf8;
+  --border: #dfdceb;
+  --border-strong: #ccc7df;
+  --text: #28243b;
+  --text-display: #211c34;
+  --muted: #645e76;
+  --brand: #5942ba;
+  --brand-tint: #eeeaff;
+  --private: #8664bd;
+  --git: #388577;
+  --snapshot: #377ca6;
+  --remote: #a65c3c;
   display: grid;
-  gap: 12px;
+  grid-template-rows: auto minmax(0, 1fr);
+  height: 100%;
   min-width: 0;
-  container-type: inline-size;
+  background: var(--bg);
+  color: var(--text);
+  font:
+    14px/1.5 system-ui,
+    sans-serif;
   overflow-wrap: anywhere;
 }
-.relay-page h1,
-.relay-page h2,
-.relay-page h3,
-.relay-page h4,
-.relay-page p {
+
+:root[data-theme="dark"] .relay-page {
+  --bg: #17151f;
+  --surface: #201e2c;
+  --surface-soft: #292639;
+  --surface-hover: #332e48;
+  --border: #37324a;
+  --border-strong: #534b69;
+  --text: #eeebfa;
+  --text-display: #f7f3ff;
+  --muted: #bdb4cf;
+  --brand: #c6b6ff;
+  --brand-tint: #383052;
+  --private: #ba98ec;
+  --git: #8acbb8;
+  --snapshot: #82c2e8;
+  --remote: #e5ab91;
+}
+
+.relay-page :is(h1, h2, h3, h4, p) {
   margin: 0 0 8px;
 }
-.relay-page button,
-.relay-page .relay-primary,
-.relay-page select,
-.relay-page input,
-.relay-page textarea {
-  color: var(--text);
-  background: var(--surface-soft);
-  border: 1px solid var(--border-strong);
-  border-radius: 8px;
-  min-width: 0;
-  max-width: 100%;
-  padding: 6px 10px;
+.relay-page :is(h1, h2, h3, h4) {
+  line-height: 1.2;
 }
-.relay-page button,
-.relay-page .relay-primary {
+.relay-page :is(button, .relay-primary, select, input, textarea) {
+  max-width: 100%;
+  min-width: 0;
+  padding: 7px 11px;
+  border: 1px solid var(--border-strong);
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+.relay-page :is(button, .relay-primary) {
   cursor: pointer;
 }
 .relay-page button:hover:not(:disabled) {
@@ -39,93 +73,253 @@
 .relay-page button[aria-pressed="true"] {
   border-color: var(--brand);
   background: var(--brand-tint);
+  color: var(--brand);
 }
 .relay-page :focus-visible {
   outline: 2px solid var(--brand);
   outline-offset: 3px;
 }
+.relay-page a {
+  color: var(--brand);
+}
+.relay-page kbd {
+  padding: 2px 4px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
 .relay-page .relay-primary {
-  background: #3de87a;
-  color: #0a2113;
-  border-color: #3de87a;
+  display: inline-block;
+  background: var(--brand);
+  color: var(--surface);
+  border-color: transparent;
   font-weight: 650;
   text-decoration: none;
 }
 .relay-page .relay-primary:hover:not(:disabled) {
-  background: #82f3aa;
+  background: var(--brand);
+  text-decoration: underline;
 }
-.relay-header,
+
+.relay-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px clamp(12px, 2vw, 28px);
+  padding: 10px clamp(12px, 2.5vw, 36px);
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  z-index: 1;
+}
+.relay-header .relay-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 0 4px 0 0;
+  border: 0;
+  background: transparent;
+  font-size: 19px;
+  font-weight: 750;
+  letter-spacing: -0.04em;
+}
+.relay-brand span {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border-radius: 10px;
+  background: var(--brand-tint);
+  color: var(--brand);
+}
+.relay-brand svg {
+  width: 22px;
+  height: 22px;
+}
+.relay-tabs,
+.relay-header-actions,
 .relay-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
 }
-.relay-header {
-  justify-content: space-between;
+.relay-tabs button {
+  border-color: transparent;
+  white-space: nowrap;
 }
-.relay-header h1 {
-  font-size: 30px;
+.relay-tabs button[aria-pressed="true"] {
+  border-color: transparent;
+  font-weight: 650;
 }
-.relay-kicker {
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.11em;
-  color: var(--muted);
+.relay-header-actions {
+  margin-inline-start: auto;
 }
-.relay-panel,
-.relay-pass {
+.relay-header-actions > a,
+.relay-menu > summary {
+  display: block;
+  margin: 0;
+  padding: 7px 8px;
   color: var(--text);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 14px;
-  min-width: 0;
+  text-decoration: none;
 }
-.relay-pass {
-  background: #151e23;
-  color: #f0f6f2;
-  border-color: #334941;
-  padding: 18px;
+.relay-header-actions > a:hover,
+.relay-menu > summary:hover {
+  color: var(--brand);
+  text-decoration: underline;
 }
-.relay-pass .relay-kicker {
-  color: #c0d5cb;
+.relay-menu {
+  position: relative;
 }
+.relay-menu > .relay-panel {
+  position: absolute;
+  inset-inline-end: 0;
+  top: calc(100% + 6px);
+  min-width: 160px;
+  display: grid;
+  gap: 10px;
+  box-shadow: 0 12px 32px #20183330;
+}
+
 .relay-body {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(190px, 0.38fr);
-  align-items: start;
-  gap: 12px;
+  grid-template-columns: minmax(0, 1fr) clamp(256px, 27vw, 350px);
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 0;
 }
 .relay-main,
 .relay-review {
   display: grid;
   min-width: 0;
-  gap: 12px;
+  gap: 14px;
+}
+.relay-content {
+  align-content: start;
+  grid-auto-rows: max-content;
+  overflow: auto;
+  padding: clamp(16px, 3vw, 42px);
+  container-type: inline-size;
+}
+.relay-heading h1 {
+  margin-bottom: 5px;
+  color: var(--text-display);
+  font-size: clamp(30px, 3.6vw, 46px);
+  font-weight: 700;
+  letter-spacing: -0.055em;
+}
+.relay-description {
+  color: var(--muted);
+}
+.relay-kicker {
+  color: var(--muted);
+  font:
+    700 11px/1.4 ui-monospace,
+    monospace;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.relay-panel,
+.relay-pass {
+  min-width: 0;
+  padding: 15px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--text);
+}
+.relay-context {
+  display: grid;
+  gap: 8px;
+}
+.relay-context label {
+  min-width: 0;
+}
+.relay-context select {
+  width: auto;
+  max-width: min(100%, 38ch);
+}
+.relay-context input {
+  width: min(100%, 26ch);
+}
+.relay-pass {
+  --brand: #ddd1ff;
+  --brand-tint: #484064;
+  --surface: #29243c;
+  --surface-hover: #504666;
+  --text: #f7f2ff;
+  --border: #504666;
+  --border-strong: #746789;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding: clamp(17px, 3vw, 30px);
+  background: linear-gradient(120deg, #241e35 28%, #34294b 100%);
+}
+.relay-pass::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 0 50%;
+  background:
+    url("/relay-pass.svg") right 12% center / min(90%, 290px) auto no-repeat,
+    radial-gradient(circle, #c6b5ef70 1px, transparent 1.5px) 0 0 / 14px 14px;
+  opacity: 0.6;
+  mask-image: linear-gradient(90deg, transparent, #000);
+  content: "";
+}
+.relay-pass h2 {
+  font-size: clamp(23px, 2.6vw, 34px);
+  letter-spacing: -0.04em;
+}
+.relay-pass > :is(h2, p) {
+  max-width: 52ch;
+}
+.relay-pass .relay-kicker {
+  color: #d8cbed;
+}
+.relay-pass .relay-primary {
+  color: #261a3e;
+}
+.relay-pass .relay-row {
+  margin-block-start: 14px;
 }
 .relay-review:empty {
   display: none;
 }
 .relay-boundaries {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 10px;
 }
+.relay-boundaries:has(> .relay-boundary:nth-child(2):last-child) {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
 .relay-boundary {
-  border-inline-start: 3px solid var(--private);
+  border-block-start: 3px solid var(--private);
 }
 .relay-boundary:nth-child(2) {
-  border-inline-start-color: var(--git);
+  border-block-start-color: var(--git);
 }
 .relay-boundary:nth-child(3) {
-  border-inline-start-color: var(--snapshot);
+  border-block-start-color: var(--snapshot);
 }
 .relay-boundary:nth-child(4) {
-  border-inline-start-color: var(--remote);
+  border-block-start-color: var(--remote);
 }
 .relay-boundary code {
   display: block;
   margin-bottom: 8px;
+}
+
+.relay-assistant {
+  min-height: 0;
+  margin: 0;
+  padding: clamp(14px, 2vw, 24px);
+  overflow: auto;
+  border: 0;
+  border-inline-start: 1px solid var(--border);
+  border-radius: 0;
+  background: var(--surface);
 }
 .relay-field {
   display: grid;
@@ -136,16 +330,18 @@
 .relay-assistant textarea {
   resize: vertical;
   min-height: 65px;
-  font: inherit;
 }
 .relay-assistant small,
 .relay-directory small {
   display: block;
   margin-top: 8px;
+  color: var(--muted);
 }
 .relay-assistant > button:first-child {
   width: 100%;
   margin-bottom: 8px;
+  text-align: start;
+  font-weight: 650;
 }
 .relay-list {
   display: grid;
@@ -186,11 +382,10 @@
   background: var(--surface-soft);
 }
 .relay-page details > summary {
-  margin-bottom: 6px;
   cursor: pointer;
 }
-.relay-page details:not([open]) > summary {
-  margin-bottom: 0;
+.relay-page details[open] > summary {
+  margin-bottom: 6px;
 }
 .relay-find {
   width: min(90vw, 680px);
@@ -202,11 +397,17 @@
   display: none;
 }
 .relay-find::backdrop {
-  background: #0009;
+  background: #19132999;
 }
-@container (max-width: 780px) {
-  .relay-body {
-    grid-template-columns: minmax(0, 1fr);
+
+@container (max-width: 740px) {
+  .relay-boundaries {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@container (max-width: 600px) {
+  .relay-pass::before {
+    opacity: 0.18;
   }
   .relay-split {
     grid-template-columns: minmax(0, 1fr);
@@ -215,8 +416,49 @@
     display: none;
   }
 }
-@container (max-width: 430px) {
-  .relay-boundaries {
+@media (max-width: 900px) {
+  .relay-header-actions kbd {
+    display: none;
+  }
+}
+@media (max-width: 760px) {
+  .relay-body {
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+  .relay-assistant {
+    max-block-size: min(33vh, 260px);
+    padding: 10px 14px;
+    border-inline-start: 0;
+    border-block-start: 1px solid var(--border);
+  }
+  .relay-assistant > button[aria-expanded="false"] {
+    margin-bottom: 0;
+  }
+}
+@media (max-width: 620px) {
+  .relay-header {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 6px;
+  }
+  .relay-tabs {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    gap: 2px;
+  }
+  .relay-header-actions {
+    grid-column: 2;
+    grid-row: 1;
+    justify-content: flex-end;
+  }
+  .relay-header-actions > *,
+  .relay-tabs button {
+    font-size: 12px;
+  }
+  .relay-header-actions > :is(a, button),
+  .relay-menu > summary,
+  .relay-tabs button {
+    padding: 5px 7px;
   }
 }
