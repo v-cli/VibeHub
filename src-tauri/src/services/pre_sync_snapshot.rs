@@ -340,13 +340,7 @@ impl DiskSnapshot {
             return Err(io::Error::other("Snapshot storage overlaps target"));
         }
         let destination = storage.join(format!("snapshot-{}", uuid::Uuid::new_v4()));
-        let mut builder = fs::DirBuilder::new();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::DirBuilderExt;
-            builder.mode(0o700);
-        }
-        builder.create(&destination)?;
+        super::safe_write::create_private_dir(&destination)?;
         let payload = destination.join("files");
         fs::create_dir(&payload)?;
         let before = inventory(&target, cancelled)?;

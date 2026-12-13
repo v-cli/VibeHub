@@ -3,3 +3,6 @@ packages:
 
 allowBuilds:
   esbuild: true
+
+overrides:
+  "@tanstack/router-core>seroval": 1.6.8

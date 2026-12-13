@@ -49,6 +49,7 @@ use crate::services::git_remote::{
 use crate::services::process_runner::{
     ProcessRequest, ProcessRunner, StreamMode, TokioProcessRunner,
 };
+use crate::services::safe_write::create_private_dir;
 use crate::services::snapshot_catalog::{
     self, SnapshotDetail as CatalogSnapshotDetail, SnapshotQuery, SnapshotRecord,
 };
@@ -391,13 +392,7 @@ impl AppState {
         let _ = automation_scheduler.recover_after_restart(now_ms());
         let safety_snapshot_root = data_dir.join("safety-snapshots");
         if !safety_snapshot_root.exists() {
-            let mut builder = std::fs::DirBuilder::new();
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::DirBuilderExt;
-                builder.mode(0o700);
-            }
-            builder.create(&safety_snapshot_root).map_err(|_| {
+            create_private_dir(&safety_snapshot_root).map_err(|_| {
                 api_error(
                     ErrorCode::IoError,
                     "Cannot provision safety snapshot storage.",
@@ -968,13 +963,7 @@ impl AppState {
                 .safety_snapshot_root
                 .join(blake3::hash(project_id.as_bytes()).to_hex().as_str());
             if !storage.exists() {
-                let mut builder = std::fs::DirBuilder::new();
-                #[cfg(unix)]
-                {
-                    use std::os::unix::fs::DirBuilderExt;
-                    builder.mode(0o700);
-                }
-                builder.create(&storage).map_err(|_| {
+                create_private_dir(&storage).map_err(|_| {
                     api_error(
                         ErrorCode::IoError,
                         "Cannot provision project snapshot storage.",

@@ -1,4 +1,6 @@
-use std::{fs, process::Command, sync::Arc, time::Duration};
+#[cfg(target_os = "linux")]
+use std::process::Command;
+use std::{fs, sync::Arc, time::Duration};
 
 use tempfile::tempdir;
 use uuid::Uuid;
@@ -11,6 +13,7 @@ use vibehub_lib::repositories::TaskStatus;
 use vibehub_lib::services::process_runner::{
     ProcessRequest, ProcessRunner, StreamMode, TokioProcessRunner,
 };
+#[cfg(target_os = "linux")]
 use vibehub_lib::services::workbench::{ExcludeScope, PrepareExclude, ReadOperation, ReadResponse};
 
 /// Run with VR_E2E_BIN pointing to a locally built vr and VIBEREMOTE_HOME

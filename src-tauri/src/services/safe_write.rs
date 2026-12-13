@@ -12,6 +12,19 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> io::Result<()> {
     atomic_write_with_directory_sync(path, bytes, sync_directory)
 }
 
+/// Create a new directory with owner-only Unix permissions.
+pub(crate) fn create_private_dir(path: &Path) -> io::Result<()> {
+    let builder = fs::DirBuilder::new();
+    #[cfg(unix)]
+    let builder = {
+        use std::os::unix::fs::DirBuilderExt;
+        let mut builder = builder;
+        builder.mode(0o700);
+        builder
+    };
+    builder.create(path)
+}
+
 pub fn sync_directory(path: &Path) -> io::Result<()> {
     #[cfg(unix)]
     {

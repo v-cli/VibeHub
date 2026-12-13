@@ -710,13 +710,7 @@ impl StagingArea {
             )
         })?;
         let root = parent.join(format!(".vibegui-sync-{}", Uuid::new_v4()));
-        let mut builder = fs::DirBuilder::new();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::DirBuilderExt;
-            builder.mode(0o700);
-        }
-        builder.create(&root).map_err(io_error)?;
+        super::safe_write::create_private_dir(&root).map_err(io_error)?;
         let staged = root.join("staged");
         let backup = root.join("backup");
         fs::create_dir(&staged).map_err(io_error)?;
