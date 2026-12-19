@@ -732,6 +732,113 @@ fn git_identity_repository_keeps_secrets_out_and_blocks_bound_delete() {
 }
 
 #[test]
+fn hub_profile_impact_counts_hidden_references_without_project_or_pair_details() {
+    use crate::atlas_protocol::{HubProfileReferenceCounts, HUB_PROFILE_PAGE_SIZE};
+    let repo = SqliteRepository::in_memory().unwrap();
+    repo.with_connection(|db| {
+        db.execute(
+            "INSERT INTO workspace_roots(id,path,path_key,display_name,root_type,created_at,updated_at)
+             VALUES ('private','/private','/private','Private','private',?1,?1), ('git','/git','/git','Git','git',?1,?1)", [NOW],
+        ).map_err(RepositoryError::database)?;
+        Ok(())
+    }).unwrap();
+    let shared = SyncProfile::mvp("shared%profile", "Shared % profile", NOW);
+    repo.create_sync_profile(&shared).unwrap();
+    for index in 0..=HUB_PROFILE_PAGE_SIZE {
+        repo.create_sync_profile(&SyncProfile::mvp(
+            format!("test-{index:02}"),
+            format!("Test profile {index:02}"),
+            NOW,
+        ))
+        .unwrap();
+    }
+    let first = repo.atlas_hub_profiles(1, "test profile").unwrap();
+    let second = repo.atlas_hub_profiles(2, "test profile").unwrap();
+    assert_eq!(first.total, u64::from(HUB_PROFILE_PAGE_SIZE) + 1);
+    assert_eq!(first.items.len(), HUB_PROFILE_PAGE_SIZE as usize);
+    assert_eq!(
+        second.items[0].id,
+        format!("test-{:02}", HUB_PROFILE_PAGE_SIZE)
+    );
+    assert_eq!(
+        repo.atlas_hub_profiles(1, "%").unwrap().items[0].id,
+        shared.id
+    );
+
+    insert_pairing_project(&repo, "target", "git", "/git/tree", "git");
+    for (index, id) in [
+        "visible-empty",
+        "visible-none",
+        "hidden-empty",
+        "hidden-none",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        insert_pairing_project(&repo, id, "private", &format!("/private/{id}"), "plain");
+        repo.create_project_pair(&ProjectPair::mvp(
+            id,
+            format!("Pair {id}"),
+            id,
+            "target",
+            &shared.id,
+            NOW,
+        ))
+        .unwrap();
+        if index % 2 == 0 {
+            repo.save_sync_manifest(&StoredSyncManifest {
+                pair_id: id.into(),
+                version: 1,
+                source_version_hash: "source".into(),
+                target_version_hash: "target".into(),
+                profile_version_hash: "profile".into(),
+                identity_version_hash: "identity".into(),
+                last_synced_at: NOW.into(),
+                created_at: NOW.into(),
+                entries: Default::default(),
+            })
+            .unwrap();
+        }
+        if index >= 2 {
+            repo.set_project_hidden(id, true, NOW).unwrap();
+        }
+    }
+    let impact = repo
+        .atlas_hub_profile_impact(&shared.id, 1)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        impact.references,
+        HubProfileReferenceCounts {
+            visible_with_manifest: 1,
+            visible_without_manifest: 1,
+            restricted_with_manifest: 1,
+            restricted_without_manifest: 1,
+        }
+    );
+    assert_eq!(
+        impact
+            .items
+            .iter()
+            .map(|row| (row.hub_pair_id.as_str(), row.manifest_entries))
+            .collect::<Vec<_>>(),
+        [("visible-empty", Some(0)), ("visible-none", None)]
+    );
+    let wire = serde_json::to_string(&impact).unwrap();
+    assert!(!wire.contains("hidden-empty") && !wire.contains("hidden-none"));
+    assert!(repo
+        .atlas_hub_profile_impact("vr-profile", 1)
+        .unwrap()
+        .is_none());
+    let unused = repo
+        .atlas_hub_profile_impact("test-00", 1)
+        .unwrap()
+        .unwrap();
+    assert_eq!(unused.references, HubProfileReferenceCounts::default());
+    assert!(unused.items.is_empty());
+}
+
+#[test]
 fn pairing_crud_persists_multiple_git_roots_and_versions_profiles() {
     let repository = SqliteRepository::in_memory().unwrap();
     for (id, path, name) in [
@@ -798,6 +905,40 @@ fn pairing_crud_persists_multiple_git_roots_and_versions_profiles() {
             .pair_name,
         "LLM"
     );
+
+    let scoped = repository.atlas_hub_pairs("private").unwrap().unwrap();
+    assert!(!scoped.truncated);
+    assert_eq!(
+        scoped
+            .items
+            .iter()
+            .map(|pair| pair.id.as_str())
+            .collect::<Vec<_>>(),
+        ["pair-one", "pair-two"]
+    );
+    assert!(repository
+        .atlas_hub_unlink_impact("git-two", "pair-one")
+        .unwrap()
+        .is_none());
+    let impact = repository
+        .atlas_hub_unlink_impact("git-one", "pair-one")
+        .unwrap()
+        .unwrap();
+    assert_eq!(impact.other_profile_references, 1);
+    assert!(!impact.manifest_present && impact.manifest_entries == 0);
+    repository.set_project_hidden("git-one", true, NOW).unwrap();
+    assert!(repository.atlas_hub_pairs("git-one").unwrap().is_none());
+    assert!(repository
+        .atlas_hub_unlink_impact("private", "pair-one")
+        .unwrap()
+        .unwrap()
+        .pair
+        .git_project
+        .is_none());
+    repository
+        .set_project_hidden("git-one", false, NOW)
+        .unwrap();
+    assert_eq!(repository.list_project_pairs().unwrap(), stored_pairs);
 
     let mut changed = profile;
     changed.exclude_rules.push("target/**".to_owned());

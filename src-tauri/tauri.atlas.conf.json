@@ -1,0 +1,33 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "VibeHub Atlas Candidate",
+  "identifier": "com.v-cli.vibehub.atlas",
+  "build": {
+    "beforeDevCommand": null,
+    "beforeBuildCommand": null,
+    "devUrl": "http://127.0.0.1:1421",
+    "frontendDist": "../crates/vibehub-ui/dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "atlas",
+        "title": "VibeHub Atlas Candidate",
+        "width": 1280,
+        "height": 800
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'",
+      "capabilities": [
+        {
+          "identifier": "atlas-r0",
+          "description": "Read only the installed application version for the Atlas host check.",
+          "windows": ["atlas"],
+          "permissions": ["core:app:allow-version"]
+        }
+      ]
+    }
+  },
+  "bundle": { "active": false }
+}

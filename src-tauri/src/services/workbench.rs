@@ -167,9 +167,31 @@ impl ExcludeConfirmations {
     }
 
     pub fn consume(&self, id: Uuid) -> Option<PendingExclude> {
+        self.consume_if(id, |_| true)
+    }
+
+    pub(crate) fn revoke_project_reviews(&self, project_id: &str) {
         self.0
             .lock()
             .expect("exclude confirmation lock")
+            .retain(|_, (_, pending)| {
+                pending
+                    .relay_target
+                    .as_ref()
+                    .is_none_or(|target| target.project_id != project_id)
+            });
+    }
+
+    pub fn consume_if(
+        &self,
+        id: Uuid,
+        matches: impl FnOnce(&PendingExclude) -> bool,
+    ) -> Option<PendingExclude> {
+        let mut entries = self.0.lock().expect("exclude confirmation lock");
+        if !matches(&entries.get(&id)?.1) {
+            return None;
+        }
+        entries
             .remove(&id)
             .and_then(|(expires, pending)| (expires > Instant::now()).then_some(pending))
     }

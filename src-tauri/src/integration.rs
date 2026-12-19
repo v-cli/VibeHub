@@ -73,11 +73,19 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
 
 mod acf_context;
-mod exclude;
+mod atlas_directory;
+pub(crate) mod atlas_hub_create;
+pub(crate) mod atlas_hub_edit;
+pub(crate) mod atlas_hub_unlink;
+pub(crate) mod atlas_metadata;
+pub(crate) mod atlas_profile_create;
+pub(crate) mod atlas_read;
+pub(crate) mod atlas_registration;
+pub(crate) mod exclude;
 mod local_git_identity;
 mod local_tools;
 mod relay_author;
-mod relay_handoff;
+pub(crate) mod relay_handoff;
 pub use relay_author::{AuthorReadout, AuthorRequest};
 mod relay_read;
 mod relay_route;
@@ -102,6 +110,13 @@ pub struct AppState {
     events: EventBus,
     active_requests: Arc<Mutex<HashMap<String, Uuid>>>,
     vibe_home: PathBuf,
+    isolated_vr_home: Option<PathBuf>,
+    registration_reviews: Arc<atlas_registration::RegistrationReviews>,
+    metadata_reviews: Arc<atlas_metadata::MetadataReviews>,
+    hub_unlink_reviews: Arc<atlas_hub_unlink::HubUnlinkReviews>,
+    hub_create_reviews: Arc<atlas_hub_create::HubCreateReviews>,
+    hub_edit_reviews: Arc<atlas_hub_edit::HubEditReviews>,
+    profile_create_reviews: Arc<atlas_profile_create::ProfileCreateReviews>,
     safety_snapshot_root: PathBuf,
     confirmations: Arc<ConfirmationStore>,
     exclude_confirmations: Arc<crate::services::workbench::ExcludeConfirmations>,
@@ -370,6 +385,20 @@ pub struct SyncProfileInput {
 
 impl AppState {
     pub fn open(data_dir: PathBuf, vibe_home: PathBuf) -> Result<Self, ApiError> {
+        Self::open_state(data_dir, vibe_home, None)
+    }
+
+    pub fn open_atlas(data_dir: PathBuf) -> Result<Self, ApiError> {
+        let vr_home = data_dir.join("vr");
+        Self::open_state(data_dir.clone(), data_dir, Some(vr_home))
+    }
+
+    fn open_state(
+        data_dir: PathBuf,
+        vibe_home: PathBuf,
+        isolated_vr_home: Option<PathBuf>,
+    ) -> Result<Self, ApiError> {
+        let recover_on_startup = isolated_vr_home.is_none();
         std::fs::create_dir_all(&data_dir).map_err(|_| {
             api_error(
                 ErrorCode::IoError,
@@ -389,7 +418,9 @@ impl AppState {
             })?;
         let automation = Arc::new(automation);
         let automation_scheduler = Arc::new(AutomationScheduler::new(automation.clone()));
-        let _ = automation_scheduler.recover_after_restart(now_ms());
+        if recover_on_startup {
+            let _ = automation_scheduler.recover_after_restart(now_ms());
+        }
         let safety_snapshot_root = data_dir.join("safety-snapshots");
         if !safety_snapshot_root.exists() {
             create_private_dir(&safety_snapshot_root).map_err(|_| {
@@ -427,6 +458,13 @@ impl AppState {
             events: EventBus::default(),
             active_requests: Arc::new(Mutex::new(HashMap::new())),
             vibe_home,
+            isolated_vr_home,
+            registration_reviews: Default::default(),
+            metadata_reviews: Default::default(),
+            hub_unlink_reviews: Default::default(),
+            hub_create_reviews: Default::default(),
+            hub_edit_reviews: Default::default(),
+            profile_create_reviews: Default::default(),
             safety_snapshot_root,
             confirmations: Arc::new(ConfirmationStore::default()),
             exclude_confirmations: Default::default(),
@@ -447,8 +485,10 @@ impl AppState {
             git_commit_plans: Arc::new(Mutex::new(HashMap::new())),
             git_publish_plans: Arc::new(Mutex::new(HashMap::new())),
         };
-        state.recover_interrupted_tasks()?;
-        state.startup_sync_recovery = state.inspect_sync_recovery()?;
+        if recover_on_startup {
+            state.recover_interrupted_tasks()?;
+            state.startup_sync_recovery = state.inspect_sync_recovery()?;
+        }
         Ok(state)
     }
 
@@ -1233,9 +1273,23 @@ impl AppState {
             Ok(path) => path,
             Err(error) => return failure(error),
         };
+        let project = match Self::registered_project(input, &path) {
+            Ok(project) => project,
+            Err(error) => return failure(error),
+        };
+        match self.repository.create_project(&project) {
+            Ok(()) => success(indexed_project_dto(project)),
+            Err(error) => failure(error.to_api_error()),
+        }
+    }
+
+    fn registered_project(
+        input: ProjectConfigurationInput,
+        path: &Path,
+    ) -> Result<StoredProject, ApiError> {
         let name = input.name.trim();
         if name.is_empty() {
-            return failure(api_error(
+            return Err(api_error(
                 ErrorCode::InvalidArgument,
                 "Project name must not be empty.",
                 false,
@@ -1243,7 +1297,7 @@ impl AppState {
         }
         let now = now_rfc3339();
         let display_path = path.to_string_lossy().into_owned();
-        let path_key = workspace_path_key(&path);
+        let path_key = workspace_path_key(path);
         let kind = if path.join(".git").exists() && path.join(".v-cli").exists() {
             "git_and_vv"
         } else if path.join(".git").exists() {
@@ -1253,7 +1307,7 @@ impl AppState {
         } else {
             "plain"
         };
-        let project = StoredProject {
+        Ok(StoredProject {
             id: Uuid::new_v4().to_string(),
             workspace_root_id: input.workspace_root_id,
             name: name.to_owned(),
@@ -1274,11 +1328,7 @@ impl AppState {
             remote_status: None,
             created_at: now.clone(),
             updated_at: now,
-        };
-        match self.repository.create_project(&project) {
-            Ok(()) => success(indexed_project_dto(project)),
-            Err(error) => failure(error.to_api_error()),
-        }
+        })
     }
 
     pub async fn initialize_project(&self, id: &str, target: &str) -> ApiResult<IndexedProject> {
@@ -3890,7 +3940,9 @@ impl AppState {
         let mut request = ProcessRequest::new(executable.to_path_buf(), Uuid::new_v4());
         // The process runner clears the child environment. Pin VR's state
         // explicitly so the GUI and CLI cannot silently use different stores.
-        let state_dir = if let Some(path) = env::var_os("VIBEREMOTE_HOME") {
+        let state_dir = if let Some(path) = &self.isolated_vr_home {
+            Some(path.clone())
+        } else if let Some(path) = env::var_os("VIBEREMOTE_HOME") {
             if path.is_empty() {
                 return Err(api_error(
                     ErrorCode::InvalidArgument,
@@ -4014,7 +4066,18 @@ impl AppState {
                     .and_then(|v| v.get("message"))
                     .and_then(Value::as_str)
                     .unwrap_or("VibeRemote operation failed.");
-                Err(crate::adapters::vr::map_vr_error(code, message))
+                let mut mapped = crate::adapters::vr::map_vr_error(code, message);
+                if self.isolated_vr_home.is_some()
+                    && matches!(
+                        code,
+                        "BASELINE_RESET_REQUIRED" | "BASELINE_MIGRATION_REQUIRED"
+                    )
+                {
+                    // Preserve only a structured classification for Atlas, not VR diagnostics.
+                    mapped.details =
+                        Some([("vrBaselineReviewRequired".into(), Value::Bool(true))].into());
+                }
+                Err(mapped)
             }
             _ => Err(api_error(
                 ErrorCode::MalformedOutput,

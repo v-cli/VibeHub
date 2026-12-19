@@ -1,0 +1,17 @@
+trunk-version = "=0.21.14"
+
+[build]
+dist = "dist"
+public_url = "./"
+filehash = false
+locked = true
+# boot.js starts WASM once; keep Trunk from injecting an inline initializer.
+inject_scripts = false
+
+[watch]
+watch = ["src", "Cargo.toml", "../Cargo.toml", "../Cargo.lock", "../vibehub-fixtures", "../vibehub-protocol", "../../src-tauri/src/atlas_protocol.rs", "Trunk.toml", "index.html", "boot.js"]
+
+[serve]
+addresses = ["127.0.0.1"]
+port = 1421
+no_autoreload = true

@@ -63,8 +63,8 @@ pub enum RelayReadout {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PairMatches {
-    pairs: Vec<VrPair>,
-    unavailable_roots: usize,
+    pub(super) pairs: Vec<VrPair>,
+    pub(super) unavailable_roots: usize,
 }
 
 #[derive(Debug, Serialize)]
@@ -307,7 +307,7 @@ impl AppState {
         take_pair(self.relay_matches(project_id).await?, pair_id)
     }
 
-    async fn relay_matches(&self, project_id: &str) -> Result<PairMatches, ApiError> {
+    pub(super) async fn relay_matches(&self, project_id: &str) -> Result<PairMatches, ApiError> {
         let root = self.relay_project_root(project_id)?;
         let value = self.relay_vr("pair.list", &["pair", "list"]).await?;
         let registry: VrPairList = serde_json::from_value(value).map_err(|_| malformed())?;
@@ -319,6 +319,13 @@ impl AppState {
             ));
         }
         match_pairs(&root, registry.pairs)
+    }
+
+    pub(super) async fn atlas_service_accounts(&self) -> Result<Vec<Account>, ApiError> {
+        parse_accounts(
+            self.relay_vr("git.account.list", &["git", "account", "list"])
+                .await?,
+        )
     }
 
     async fn relay_vr(&self, operation: &str, args: &[&str]) -> Result<Value, ApiError> {

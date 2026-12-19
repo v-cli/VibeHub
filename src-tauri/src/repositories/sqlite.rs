@@ -15,7 +15,8 @@ use super::traits::{
 };
 use rusqlite::types::{Type, Value as SqlValue};
 use rusqlite::{
-    backup::NO_PROGRESS, params, params_from_iter, Connection, OptionalExtension, Row, MAIN_DB,
+    backup::NO_PROGRESS, params, params_from_iter, Connection, OptionalExtension, Row,
+    TransactionBehavior, MAIN_DB,
 };
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -480,15 +481,230 @@ impl WorkspaceRootRepository for SqliteRepository {
     }
 }
 
-impl ProjectRepository for SqliteRepository {
-    fn create_project(&self, project: &Project) -> RepositoryResult<()> {
-        validate_project(project)?;
-        let labels = serde_json::to_string(&project.labels).map_err(RepositoryError::database)?;
-        let git_status = optional_json(&project.git_status)?;
-        let vv_status = optional_json(&project.vv_status)?;
-        let remote_status = optional_json(&project.remote_status)?;
-        self.lock()?
-            .execute(
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RegistrationConflict {
+    Duplicate,
+    WorkspaceChanged,
+}
+
+impl SqliteRepository {
+    /// Compare the whole reviewed row within the same write transaction, then
+    /// update only index metadata. A concurrent scanner or editor cannot be overwritten.
+    pub(crate) fn update_atlas_project_metadata(
+        &self,
+        expected: &Project,
+        update: &ProjectMetadataUpdate,
+        updated_at: &str,
+    ) -> RepositoryResult<Option<Project>> {
+        validate_utc_timestamp(updated_at)?;
+        let mut conn = self.lock()?;
+        let transaction = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(RepositoryError::database)?;
+        let current = transaction
+            .query_row(
+                &format!("{} WHERE id = ?1", project_select()),
+                [&expected.id],
+                project_from_row,
+            )
+            .optional()
+            .map_err(RepositoryError::database)?;
+        if expected.hidden || current.as_ref() != Some(expected) {
+            return Ok(None);
+        }
+        let mut after = expected.clone();
+        if let Some(name) = &update.name {
+            validate_non_empty(name, "Project name must not be empty.")?;
+            if name != &after.name {
+                // Preserve the new name under the existing scanner's manual-override rule.
+                // Neither the registered path nor the original scan key is changed.
+                after.manually_configured = true;
+                after.name = name.clone();
+            }
+        }
+        if let Some(labels) = &update.labels {
+            after.labels = labels.clone();
+        }
+        if let Some(favorite) = update.favorite {
+            after.favorite = favorite;
+        }
+        after.updated_at = updated_at.into();
+        let labels = serde_json::to_string(&after.labels).map_err(RepositoryError::database)?;
+        transaction.execute(
+            "UPDATE projects SET name = ?2, labels_json = ?3, favorite = ?4, manually_configured = ?5, updated_at = ?6 WHERE id = ?1",
+            params![after.id, after.name, labels, after.favorite, after.manually_configured, after.updated_at],
+        ).map_err(RepositoryError::database)?;
+        transaction.commit().map_err(RepositoryError::database)?;
+        Ok(Some(after))
+    }
+
+    pub(crate) fn update_atlas_project_visibility(
+        &self,
+        expected: &Project,
+        hidden: bool,
+        updated_at: &str,
+    ) -> RepositoryResult<Option<Project>> {
+        validate_utc_timestamp(updated_at)?;
+        let mut conn = self.lock()?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(RepositoryError::database)?;
+        let current = tx
+            .query_row(
+                &format!("{} WHERE id = ?1", project_select()),
+                [&expected.id],
+                project_from_row,
+            )
+            .optional()
+            .map_err(RepositoryError::database)?;
+        if current.as_ref() != Some(expected) || expected.hidden == hidden {
+            return Ok(None);
+        }
+        tx.execute(
+            "UPDATE projects SET hidden = ?2, updated_at = ?3 WHERE id = ?1",
+            params![expected.id, hidden, updated_at],
+        )
+        .map_err(RepositoryError::database)?;
+        tx.commit().map_err(RepositoryError::database)?;
+        let mut after = expected.clone();
+        after.hidden = hidden;
+        after.updated_at = updated_at.into();
+        Ok(Some(after))
+    }
+
+    pub(crate) fn atlas_path_registered(&self, path_key: &str) -> RepositoryResult<bool> {
+        registered_path(&*self.lock()?, path_key)
+    }
+
+    pub(crate) fn atlas_relocation_duplicate(
+        &self,
+        workspace_id: &str,
+        path_key: &str,
+    ) -> RepositoryResult<bool> {
+        relocation_duplicate(&*self.lock()?, workspace_id, path_key)
+    }
+
+    pub(crate) fn relocate_atlas_project(
+        &self,
+        expected: &Project,
+        previous: &WorkspaceRoot,
+        destination: &WorkspaceRoot,
+        path: &str,
+        path_key: &str,
+        updated_at: &str,
+    ) -> RepositoryResult<Result<Project, RegistrationConflict>> {
+        let mut conn = self.lock()?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(RepositoryError::database)?;
+        let current = tx
+            .query_row(
+                &format!("{} WHERE id = ?1", project_select()),
+                [&expected.id],
+                project_from_row,
+            )
+            .optional()
+            .map_err(RepositoryError::database)?;
+        let read_root = |id: &str| {
+            tx.query_row(
+                &format!("{} WHERE id = ?1", workspace_root_select()),
+                [id],
+                workspace_root_from_row,
+            )
+            .optional()
+            .map_err(RepositoryError::database)
+        };
+        if expected.hidden
+            || current.as_ref() != Some(expected)
+            || read_root(&previous.id)?.as_ref() != Some(previous)
+            || read_root(&destination.id)?.as_ref() != Some(destination)
+        {
+            return Ok(Err(RegistrationConflict::WorkspaceChanged));
+        }
+        if relocation_duplicate(&tx, &destination.id, path_key)? {
+            return Ok(Err(RegistrationConflict::Duplicate));
+        }
+        let mut moved = expected.clone();
+        moved.workspace_root_id.clone_from(&destination.id);
+        moved.path = path.into();
+        moved.path_key = path_key.into();
+        // Rebind scan identity and invalidate observations of the previous path.
+        moved.scan_path_key = path_key.into();
+        moved.manually_configured = true;
+        moved.missing = false;
+        moved.last_modified_at = None;
+        moved.last_indexed_at = None;
+        moved.size_bytes = None;
+        moved.git_status = None;
+        moved.vv_status = None;
+        moved.remote_status = None;
+        moved.updated_at = updated_at.into();
+        validate_project(&moved)?;
+        tx.execute(
+            "UPDATE projects SET workspace_root_id = ?2, path = ?3, path_key = ?4,
+             scan_path_key = ?4, manually_configured = 1, missing = 0, updated_at = ?5,
+             last_modified_at = NULL, last_indexed_at = NULL, size_bytes = NULL,
+             git_status_json = NULL, vv_status_json = NULL, remote_status_json = NULL WHERE id = ?1",
+            params![moved.id, moved.workspace_root_id, moved.path, moved.path_key, moved.updated_at],
+        ).map_err(RepositoryError::database)?;
+        tx.commit().map_err(RepositoryError::database)?;
+        Ok(Ok(moved))
+    }
+
+    pub(crate) fn register_atlas_project(
+        &self,
+        project: &Project,
+        workspace: &WorkspaceRoot,
+    ) -> RepositoryResult<Option<RegistrationConflict>> {
+        let mut conn = self.lock()?;
+        let transaction = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(RepositoryError::database)?;
+        let current = transaction.query_row(
+            "SELECT EXISTS(SELECT 1 FROM workspace_roots WHERE id = ?1 AND path = ?2 AND path_key = ?3 AND enabled = 1 AND updated_at = ?4)",
+            params![workspace.id, workspace.path, workspace.path_key, workspace.updated_at],
+            |row| row.get::<_, bool>(0),
+        ).map_err(RepositoryError::database)?;
+        if !current || project.workspace_root_id != workspace.id {
+            return Ok(Some(RegistrationConflict::WorkspaceChanged));
+        }
+        if registered_path(&transaction, &project.path_key)? {
+            return Ok(Some(RegistrationConflict::Duplicate));
+        }
+        insert_project(&transaction, project)?;
+        transaction.commit().map_err(RepositoryError::database)?;
+        Ok(None)
+    }
+}
+
+fn relocation_duplicate(
+    conn: &Connection,
+    workspace_id: &str,
+    path_key: &str,
+) -> RepositoryResult<bool> {
+    conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM projects WHERE path_key = ?2 OR (workspace_root_id = ?1 AND scan_path_key = ?2))",
+        params![workspace_id, path_key],
+        |row| row.get(0),
+    ).map_err(RepositoryError::database)
+}
+
+fn registered_path(conn: &Connection, path_key: &str) -> RepositoryResult<bool> {
+    conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM projects WHERE path_key = ?1)",
+        [path_key],
+        |row| row.get(0),
+    )
+    .map_err(RepositoryError::database)
+}
+
+fn insert_project(conn: &Connection, project: &Project) -> RepositoryResult<()> {
+    validate_project(project)?;
+    let labels = serde_json::to_string(&project.labels).map_err(RepositoryError::database)?;
+    let git_status = optional_json(&project.git_status)?;
+    let vv_status = optional_json(&project.vv_status)?;
+    let remote_status = optional_json(&project.remote_status)?;
+    conn.execute(
                 "INSERT INTO projects(
                     id, workspace_root_id, name, path, path_key, kind, labels_json,
                     favorite, missing, hidden, manually_configured, scan_path_key,
@@ -505,7 +721,12 @@ impl ProjectRepository for SqliteRepository {
                 ],
             )
             .map_err(RepositoryError::database)?;
-        Ok(())
+    Ok(())
+}
+
+impl ProjectRepository for SqliteRepository {
+    fn create_project(&self, project: &Project) -> RepositoryResult<()> {
+        insert_project(&*self.lock()?, project)
     }
 
     fn get_project(&self, id: &str) -> RepositoryResult<Option<Project>> {
@@ -879,15 +1100,222 @@ impl ProjectRepository for SqliteRepository {
     }
 }
 
-impl PairingRepository for SqliteRepository {
-    fn create_project_pair(&self, pair: &ProjectPair) -> RepositoryResult<()> {
-        validate_project_pair(pair)?;
-        let mut connection = self.lock()?;
-        let transaction = connection
-            .transaction()
+// Atlas Hub catalog references never join against the VR registry.
+const ATLAS_HUB_PAIR_SELECT: &str = "SELECT p.id, p.name,
+    CASE WHEN source.hidden = 0 THEN source.name END,
+    CASE WHEN target.hidden = 0 THEN target.name END,
+    profile.name
+    FROM project_pairs p
+    JOIN projects source ON source.id = p.private_project_id
+    JOIN projects target ON target.id = p.git_project_id
+    JOIN sync_profiles profile ON profile.id = p.sync_profile_id
+    WHERE ((source.id = ?1 AND source.hidden = 0) OR (target.id = ?1 AND target.hidden = 0))";
+
+fn atlas_hub_pair_from_row(
+    row: &Row<'_>,
+) -> rusqlite::Result<crate::atlas_protocol::HubPairSummary> {
+    Ok(crate::atlas_protocol::HubPairSummary {
+        id: row.get(0)?,
+        name: row.get(1)?,
+        private_project: row.get(2)?,
+        git_project: row.get(3)?,
+        profile: row.get(4)?,
+    })
+}
+
+#[derive(PartialEq, Eq)]
+pub(crate) struct HubUnlinkSnapshot {
+    pub(crate) impact: crate::atlas_protocol::HubUnlinkImpact,
+    pair: ProjectPair,
+    profile: SyncProfile,
+    references: Vec<String>,
+    manifest: Option<StoredSyncManifest>,
+}
+
+impl SqliteRepository {
+    pub(crate) fn atlas_hub_pairs(
+        &self,
+        project_id: &str,
+    ) -> RepositoryResult<Option<crate::atlas_protocol::HubPairPage>> {
+        use crate::atlas_protocol::{HubPairPage, HUB_PAIR_LIMIT};
+        let mut conn = self.lock()?;
+        let tx = conn.transaction().map_err(RepositoryError::database)?;
+        let visible: bool = tx
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM projects WHERE id = ?1 AND hidden = 0)",
+                [project_id],
+                |row| row.get(0),
+            )
             .map_err(RepositoryError::database)?;
-        validate_pair_references(&transaction, pair)?;
-        transaction
+        if !visible {
+            return Ok(None);
+        }
+        let sql = format!("{ATLAS_HUB_PAIR_SELECT} ORDER BY p.name COLLATE NOCASE, p.id LIMIT ?2");
+        let mut statement = tx.prepare(&sql).map_err(RepositoryError::database)?;
+        let mut items = statement
+            .query_map(
+                params![project_id, HUB_PAIR_LIMIT + 1],
+                atlas_hub_pair_from_row,
+            )
+            .map_err(RepositoryError::database)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(RepositoryError::database)?;
+        let truncated = items.len() > HUB_PAIR_LIMIT;
+        items.truncate(HUB_PAIR_LIMIT);
+        Ok(Some(HubPairPage {
+            project_id: project_id.into(),
+            items,
+            truncated,
+        }))
+    }
+
+    pub(crate) fn atlas_hub_unlink_impact(
+        &self,
+        project_id: &str,
+        hub_pair_id: &str,
+    ) -> RepositoryResult<Option<crate::atlas_protocol::HubUnlinkImpact>> {
+        let mut conn = self.lock()?;
+        let tx = conn.transaction().map_err(RepositoryError::database)?;
+        Self::hub_unlink_impact(&tx, project_id, hub_pair_id)
+    }
+
+    fn hub_unlink_impact(
+        tx: &rusqlite::Transaction<'_>,
+        project_id: &str,
+        hub_pair_id: &str,
+    ) -> RepositoryResult<Option<crate::atlas_protocol::HubUnlinkImpact>> {
+        let Some(pair) = tx
+            .query_row(
+                &format!("{ATLAS_HUB_PAIR_SELECT} AND p.id = ?2"),
+                params![project_id, hub_pair_id],
+                atlas_hub_pair_from_row,
+            )
+            .optional()
+            .map_err(RepositoryError::database)?
+        else {
+            return Ok(None);
+        };
+        let (manifest_present, manifest_entries, other_profile_references) = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pair_sync_manifests WHERE pair_id = p.id),
+                    (SELECT count(*) FROM pair_sync_manifest_entries WHERE pair_id = p.id),
+                    (SELECT count(*) FROM project_pairs q WHERE q.sync_profile_id = p.sync_profile_id AND q.id <> p.id)
+             FROM project_pairs p WHERE p.id = ?1", [&pair.id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        ).map_err(RepositoryError::database)?;
+        Ok(Some(crate::atlas_protocol::HubUnlinkImpact {
+            project_id: project_id.into(),
+            pair,
+            manifest_present,
+            manifest_entries,
+            other_profile_references,
+        }))
+    }
+
+    fn hub_unlink_snapshot(
+        tx: &rusqlite::Transaction<'_>,
+        target: &crate::atlas_protocol::HubUnlinkTarget,
+    ) -> RepositoryResult<Option<HubUnlinkSnapshot>> {
+        let id = &target.hub_pair_id;
+        let Some(impact) = Self::hub_unlink_impact(tx, &target.project_id, id)? else {
+            return Ok(None);
+        };
+        let pair = tx
+            .query_row(
+                &format!("{} WHERE id = ?1", project_pair_select()),
+                [id],
+                project_pair_from_row,
+            )
+            .map_err(RepositoryError::database)?;
+        let profile = tx
+            .query_row(
+                &format!("{} WHERE id = ?1", sync_profile_select()),
+                [&pair.sync_profile_id],
+                sync_profile_from_row,
+            )
+            .map_err(RepositoryError::database)?;
+        let mut refs = tx
+            .prepare(
+                "SELECT id FROM project_pairs WHERE sync_profile_id = ?1 AND id <> ?2 ORDER BY id",
+            )
+            .map_err(RepositoryError::database)?;
+        let references = refs
+            .query_map(params![profile.id, id], |row| row.get(0))
+            .map_err(RepositoryError::database)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(RepositoryError::database)?;
+        let manifest = read_manifest(tx, id)?;
+        Ok(Some(HubUnlinkSnapshot {
+            impact,
+            pair,
+            profile,
+            references,
+            manifest,
+        }))
+    }
+
+    pub(crate) fn atlas_hub_unlink_snapshot(
+        &self,
+        target: &crate::atlas_protocol::HubUnlinkTarget,
+    ) -> RepositoryResult<Option<HubUnlinkSnapshot>> {
+        let mut conn = self.lock()?;
+        let tx = conn.transaction().map_err(RepositoryError::database)?;
+        Self::hub_unlink_snapshot(&tx, target)
+    }
+
+    pub(crate) fn atlas_unlink_hub_pair(
+        &self,
+        expected: &HubUnlinkSnapshot,
+    ) -> RepositoryResult<bool> {
+        let mut conn = self.lock()?;
+        let tx = conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(RepositoryError::database)?;
+        if Self::hub_unlink_snapshot(&tx, &expected.impact.target())?.as_ref() != Some(expected) {
+            return Ok(false);
+        }
+        // The existing SQLite foreign keys cascade only to this Pair's manifest
+        // and its entries. No legacy command, task, audit or VR write is invoked.
+        let changed = tx
+            .execute(
+                "DELETE FROM project_pairs WHERE id = ?1",
+                [&expected.pair.id],
+            )
+            .map_err(RepositoryError::database)?;
+        if changed != 1 || !Self::hub_pair_absent(&tx, &expected.pair.id)? {
+            return Err(RepositoryError::invalid(
+                "Hub unlink did not remove the reviewed record and manifest.",
+            ));
+        }
+        tx.commit().map_err(RepositoryError::database)?;
+        Ok(true)
+    }
+
+    fn hub_pair_absent(conn: &rusqlite::Connection, id: &str) -> RepositoryResult<bool> {
+        conn.query_row(
+            "SELECT NOT EXISTS(SELECT 1 FROM project_pairs WHERE id = ?1)
+                 AND NOT EXISTS(SELECT 1 FROM pair_sync_manifests WHERE pair_id = ?1)
+                 AND NOT EXISTS(SELECT 1 FROM pair_sync_manifest_entries WHERE pair_id = ?1)",
+            [id],
+            |row| row.get(0),
+        )
+        .map_err(RepositoryError::database)
+    }
+
+    pub(crate) fn atlas_hub_unlink_verified(&self, id: &str) -> RepositoryResult<bool> {
+        let conn = self.lock()?;
+        Self::hub_pair_absent(&conn, id)
+    }
+}
+
+mod hub_create;
+mod hub_profiles;
+pub(crate) use hub_create::{HubCreateSnapshot, HubEditSnapshot};
+
+fn insert_project_pair(
+    transaction: &rusqlite::Transaction<'_>,
+    pair: &ProjectPair,
+) -> RepositoryResult<()> {
+    transaction
             .execute(
                 "INSERT INTO project_pairs(id, name, private_project_id, source_subpath, git_project_id,
                 sync_direction, sync_profile_id, default_git_identity_id,
@@ -908,13 +1336,48 @@ impl PairingRepository for SqliteRepository {
                 ],
             )
             .map_err(RepositoryError::database)?;
-        insert_lightweight_audit(
-            &transaction,
-            "project_pair.created",
-            "Project pair created.",
-            serde_json::json!({"pairId": pair.id}),
-            &pair.updated_at,
-        )?;
+    insert_lightweight_audit(
+        transaction,
+        "project_pair.created",
+        "Project pair created.",
+        serde_json::json!({"pairId": pair.id}),
+        &pair.updated_at,
+    )
+}
+
+fn write_project_pair_update(
+    transaction: &rusqlite::Transaction<'_>,
+    pair: &ProjectPair,
+) -> RepositoryResult<()> {
+    let count = transaction.execute(
+        "UPDATE project_pairs SET name=?2, private_project_id=?3, source_subpath=?4, git_project_id=?5,
+         sync_direction=?6, sync_profile_id=?7, default_git_identity_id=?8,
+         auto_snapshot_before_sync=?9, updated_at=?10 WHERE id=?1",
+        params![pair.id, pair.name, pair.private_project_id, pair.source_subpath, pair.git_project_id,
+            pair.sync_direction.to_string(), pair.sync_profile_id, pair.default_git_identity_id,
+            pair.auto_snapshot_before_sync, pair.updated_at],
+    ).map_err(RepositoryError::database)?;
+    if count != 1 {
+        return Err(RepositoryError::not_found("Project pair was not found."));
+    }
+    insert_lightweight_audit(
+        transaction,
+        "project_pair.updated",
+        "Project pair updated.",
+        serde_json::json!({"pairId": pair.id}),
+        &pair.updated_at,
+    )
+}
+
+impl PairingRepository for SqliteRepository {
+    fn create_project_pair(&self, pair: &ProjectPair) -> RepositoryResult<()> {
+        validate_project_pair(pair)?;
+        let mut connection = self.lock()?;
+        let transaction = connection
+            .transaction()
+            .map_err(RepositoryError::database)?;
+        validate_pair_references(&transaction, pair)?;
+        insert_project_pair(&transaction, pair)?;
         transaction.commit().map_err(RepositoryError::database)
     }
 
@@ -925,35 +1388,7 @@ impl PairingRepository for SqliteRepository {
             .transaction()
             .map_err(RepositoryError::database)?;
         validate_pair_references(&transaction, pair)?;
-        let count = transaction
-            .execute(
-                "UPDATE project_pairs SET name=?2, private_project_id=?3, source_subpath=?4, git_project_id=?5,
-                sync_direction=?6, sync_profile_id=?7, default_git_identity_id=?8,
-                auto_snapshot_before_sync=?9, updated_at=?10 WHERE id=?1",
-                params![
-                    pair.id,
-                    pair.name,
-                    pair.private_project_id,
-                    pair.source_subpath,
-                    pair.git_project_id,
-                    pair.sync_direction.to_string(),
-                    pair.sync_profile_id,
-                    pair.default_git_identity_id,
-                    pair.auto_snapshot_before_sync,
-                    pair.updated_at
-                ],
-            )
-            .map_err(RepositoryError::database)?;
-        if count == 0 {
-            return Err(RepositoryError::not_found("Project pair was not found."));
-        }
-        insert_lightweight_audit(
-            &transaction,
-            "project_pair.updated",
-            "Project pair updated.",
-            serde_json::json!({"pairId": pair.id}),
-            &pair.updated_at,
-        )?;
+        write_project_pair_update(&transaction, pair)?;
         transaction.commit().map_err(RepositoryError::database)
     }
 
@@ -1047,14 +1482,7 @@ impl PairingRepository for SqliteRepository {
         let transaction = connection
             .transaction()
             .map_err(RepositoryError::database)?;
-        write_sync_profile_insert(&transaction, profile)?;
-        insert_lightweight_audit(
-            &transaction,
-            "sync_profile.created",
-            "Sync profile created.",
-            serde_json::json!({"profileId": profile.id, "version": profile.version}),
-            &profile.updated_at,
-        )?;
+        insert_sync_profile_with_audit(&transaction, profile)?;
         transaction.commit().map_err(RepositoryError::database)
     }
 
@@ -1984,6 +2412,20 @@ fn paths_collide_or_nest(left: &str, right: &str) -> bool {
     left == right
         || left.starts_with(&format!("{right}/"))
         || right.starts_with(&format!("{left}/"))
+}
+
+fn insert_sync_profile_with_audit(
+    tx: &rusqlite::Transaction<'_>,
+    profile: &SyncProfile,
+) -> RepositoryResult<()> {
+    write_sync_profile_insert(tx, profile)?;
+    insert_lightweight_audit(
+        tx,
+        "sync_profile.created",
+        "Sync profile created.",
+        serde_json::json!({"profileId": profile.id, "version": profile.version}),
+        &profile.updated_at,
+    )
 }
 
 fn validate_sync_profile(profile: &SyncProfile) -> RepositoryResult<()> {

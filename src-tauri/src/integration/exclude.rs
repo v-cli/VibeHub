@@ -1,9 +1,16 @@
 use super::{api_error, failure, success, AppState};
-use crate::domain::ApiResult;
 use crate::error::{ApiError, ErrorCode};
 use crate::services::workbench::{
     ExcludeApplied, ExcludeScope, PendingExclude, PrepareExclude, PrepareRelayExclude,
     PreparedExclude, RelayExcludeTarget, ScopedExcludeReview, VrExcludePreview, VrProfile,
+};
+use crate::{
+    atlas_protocol::{
+        atlas_directory_rule, AtlasExcludeRequest, AtlasExcludeResponse, AtlasExcludeResult,
+        ExcludeAction, ExcludeOutcome, ExcludeProfile, ExcludeReview, ReadFailure,
+        ATLAS_EXCLUDE_RULE,
+    },
+    domain::ApiResult,
 };
 use serde_json::json;
 use std::collections::BTreeSet;
@@ -12,7 +19,115 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
+#[cfg(feature = "atlas-candidate")]
+#[tauri::command]
+pub(crate) async fn atlas_exclude(
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, AppState>,
+    request: AtlasExcludeRequest,
+) -> Result<AtlasExcludeResult, ()> {
+    if window.label() != "atlas" {
+        return Err(());
+    }
+    Ok(state.atlas_exclude(request).await)
+}
+
 impl AppState {
+    pub async fn atlas_exclude(&self, request: AtlasExcludeRequest) -> AtlasExcludeResult {
+        if self.isolated_vr_home.is_none() {
+            return Err(ReadFailure::CapabilityUnavailable);
+        }
+        let AtlasExcludeRequest { scope, action } = request;
+        if scope.project_id.is_empty()
+            || scope.project_id.len() > 128
+            || Uuid::parse_str(&scope.pair_id).is_err()
+        {
+            return Err(ReadFailure::InvalidArgument);
+        }
+        let take = |id: &str| {
+            let id = Uuid::parse_str(id).map_err(|_| ReadFailure::InvalidArgument)?;
+            Ok(self.exclude_confirmations.consume_if(id, |pending| {
+                matches!(pending.request.scope, ExcludeScope::CurrentPair)
+                    && pending
+                        .request
+                        .profile_name
+                        .as_ref()
+                        .is_some_and(|name| name.starts_with("atlas-pair-"))
+                    && pending.relay_target.as_ref().is_some_and(|target| {
+                        target.project_id == scope.project_id && target.pair.id == scope.pair_id
+                    })
+            }))
+        };
+        let outcome = match action {
+            intent @ (ExcludeAction::Prepare {} | ExcludeAction::PrepareDirectory { .. }) => {
+                let rule = match intent {
+                    ExcludeAction::PrepareDirectory { directory } => {
+                        atlas_directory_rule(&directory).ok_or(ReadFailure::InvalidArgument)?
+                    }
+                    _ => ATLAS_EXCLUDE_RULE.into(),
+                };
+                let handoffs = self
+                    .handoff_sessions
+                    .try_lock()
+                    .map_err(|_| ReadFailure::ScopeChanged)?;
+                if handoffs.blocks_profile_edit(&scope.pair_id) {
+                    return Err(ReadFailure::ScopeChanged);
+                }
+                let name = format!("atlas-pair-{}", Uuid::new_v4());
+                let prepared = self
+                    .prepare_exclude(
+                        PrepareExclude {
+                            pair_id: scope.pair_id.clone(),
+                            exclude: rule,
+                            scope: ExcludeScope::CurrentPair,
+                            profile_name: Some(name.clone()),
+                        },
+                        Some(scope.project_id.clone()),
+                    )
+                    .await
+                    .map_err(super::atlas_read::public_failure)?;
+                let before = prepared.preview.profile;
+                let proposed_name = if prepared.confirmation_id.is_some() {
+                    name
+                } else {
+                    before.name.clone()
+                };
+                ExcludeOutcome::Prepared(ExcludeReview {
+                    current: public_profile(before.name, before.rules),
+                    proposed: public_profile(proposed_name, prepared.preview.proposed_rules),
+                    confirmation_id: prepared.confirmation_id.map(|id| id.to_string()),
+                })
+            }
+            ExcludeAction::Discard { confirmation_id } => {
+                take(&confirmation_id)?;
+                ExcludeOutcome::Discarded
+            }
+            ExcludeAction::Confirm { confirmation_id } => {
+                // Hold the same guard as handoff until the write and readback finish.
+                // A live copy approval or unfinished Final diff keeps its original rules.
+                let pending = take(&confirmation_id)?;
+                let handoffs = self.handoff_sessions.try_lock().ok();
+                match (pending, handoffs) {
+                    (Some(pending), Some(handoffs))
+                        if !handoffs.blocks_profile_edit(&scope.pair_id) =>
+                    {
+                        match self.apply_pending_exclude(pending).await {
+                            Ok(profile) => {
+                                ExcludeOutcome::Applied(public_profile(profile.name, profile.rules))
+                            }
+                            Err(error) if error.code == ErrorCode::IoError => {
+                                ExcludeOutcome::Unknown
+                            }
+                            Err(_) => ExcludeOutcome::Rejected,
+                        }
+                    }
+                    _ => ExcludeOutcome::Rejected,
+                }
+            }
+        };
+        Ok(AtlasExcludeResponse { scope, outcome })
+    }
+
     pub async fn prepare_vr_exclude(&self, request: PrepareExclude) -> ApiResult<PreparedExclude> {
         match self.prepare_exclude(request, None).await {
             Ok(result) => success(result),
@@ -182,6 +297,10 @@ impl AppState {
                     false,
                 )
             })?;
+        self.apply_pending_exclude(pending).await
+    }
+
+    async fn apply_pending_exclude(&self, pending: PendingExclude) -> Result<VrProfile, ApiError> {
         let (executable, fingerprint) = self
             .exclude_executable(pending.relay_target.is_some())
             .await?;
@@ -405,6 +524,15 @@ fn exclude_args(command: &str, request: &PrepareExclude) -> Vec<OsString> {
         args.push(format!("--profile-name={name}").into());
     }
     args
+}
+
+fn public_profile(name: String, rules: crate::services::workbench::VrRules) -> ExcludeProfile {
+    ExcludeProfile {
+        name,
+        includes: rules.include,
+        excludes: rules.exclude,
+        preserves: rules.preserve,
+    }
 }
 
 fn invalid_review() -> ApiError {

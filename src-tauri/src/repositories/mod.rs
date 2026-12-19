@@ -22,6 +22,9 @@ pub use models::{
 };
 pub use redaction::{redact_for_storage, redact_json_for_storage};
 pub use sqlite::SqliteRepository;
+pub(crate) use sqlite::{
+    HubCreateSnapshot, HubEditSnapshot, HubUnlinkSnapshot, RegistrationConflict,
+};
 pub use traits::{
     GitIdentityRepository, PairingRepository, ProjectRepository, RemoteBindingRepository,
     SettingsRepository, SyncManifestRepository, TaskRepository, ToolInstallationRepository,

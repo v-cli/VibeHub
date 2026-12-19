@@ -8,6 +8,7 @@ export default tseslint.config(
       ".ref/**",
       "node_modules/**",
       "src-tauri/target*/**",
+      "crates/**/target/**",
       "**/*.tsbuildinfo",
     ],
   },
@@ -23,6 +24,10 @@ export default tseslint.config(
         it: "readonly",
       },
     },
+  },
+  {
+    files: ["crates/vibehub-ui/boot.js"],
+    languageOptions: { globals: { document: "readonly" } },
   },
   {
     files: ["**/*.mjs"],

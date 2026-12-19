@@ -1,4 +1,5 @@
 pub mod adapters;
+pub mod atlas_protocol;
 pub mod commands;
 pub mod domain;
 pub mod error;
@@ -8,10 +9,48 @@ pub mod repositories;
 pub mod security;
 pub mod services;
 
-use integration::{resolve_vibe_home, AppState};
+#[cfg(not(feature = "atlas-candidate"))]
+use integration::resolve_vibe_home;
+use integration::AppState;
 use std::io;
-use tauri::{Emitter, Manager};
+#[cfg(not(feature = "atlas-candidate"))]
+use tauri::Emitter;
+use tauri::Manager;
 
+#[cfg(feature = "atlas-candidate")]
+pub fn run() {
+    let context = tauri::generate_context!();
+    assert_eq!(
+        context.config().identifier,
+        "com.v-cli.vibehub.atlas",
+        "Use scripts/atlas.sh to build the isolated Atlas candidate"
+    );
+    // The candidate uses its own application data directory, even when the
+    // stable host's VIBE_HOME is set. No legacy commands or plugins are loaded.
+    tauri::Builder::default()
+        .setup(|app| {
+            let data = app.path().app_data_dir()?;
+            let state = AppState::open_atlas(data)
+                .map_err(|_| io::Error::other("Atlas candidate state initialization failed"))?;
+            app.manage(state);
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            integration::atlas_read::atlas_read,
+            integration::relay_handoff::atlas_handoff,
+            integration::exclude::atlas_exclude,
+            integration::atlas_registration::atlas_registration,
+            integration::atlas_metadata::atlas_metadata,
+            integration::atlas_hub_unlink::atlas_hub_unlink,
+            integration::atlas_hub_create::atlas_hub_create,
+            integration::atlas_hub_edit::atlas_hub_edit,
+            integration::atlas_profile_create::atlas_profile_create
+        ])
+        .run(context)
+        .expect("failed to run the VibeHub Atlas candidate");
+}
+
+#[cfg(not(feature = "atlas-candidate"))]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())

@@ -1,6 +1,6 @@
 [package]
 name = "vibehub"
-version = "0.2.0-alpha.10-unsigned"
+version = "0.2.0-alpha.11-unsigned"
 description = "Local control plane for the v-cli family"
 authors = ["v-cli"]
 license = "Apache-2.0"
@@ -42,6 +42,7 @@ required-features = ["test-fixtures"]
 default = ["custom-protocol"]
 custom-protocol = ["tauri/custom-protocol"]
 test-fixtures = []
+atlas-candidate = []
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

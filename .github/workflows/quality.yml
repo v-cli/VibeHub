@@ -48,6 +48,83 @@ jobs:
       - name: Block high-severity production dependency advisories
         run: pnpm audit --registry=https://registry.npmjs.org --prod --audit-level high
 
+  atlas-r0:
+    name: Atlas candidate / Linux
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.89.0
+          targets: wasm32-unknown-unknown
+          components: clippy,rustfmt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            crates
+            src-tauri -> target/atlas-candidate
+      - name: Install Linux WebKitGTK and WebDriver
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev webkit2gtk-driver xvfb xauth
+          cargo install tauri-driver --version 2.0.5 --locked
+      - name: Install pinned Trunk
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.21.14 --repo trunk-rs/trunk --pattern trunk-x86_64-unknown-linux-gnu.tar.gz --dir "$RUNNER_TEMP"
+          tar -xzf "$RUNNER_TEMP/trunk-x86_64-unknown-linux-gnu.tar.gz" -C "$HOME/.cargo/bin" trunk
+      - uses: browser-actions/setup-chrome@v2
+        id: chrome
+        with:
+          install-chromedriver: true
+      - name: Check candidate UI
+        working-directory: crates
+        run: |
+          cargo fmt --all -- --check
+          cargo test --workspace --locked
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+          cargo check --workspace --locked --target wasm32-unknown-unknown
+          cargo clippy --workspace --locked --target wasm32-unknown-unknown -- -D warnings
+      - name: Build candidate with embedded release assets
+        run: bash scripts/atlas.sh desktop-build
+      - name: Check browser startup and hash navigation
+        run: |
+          "${{ steps.chrome.outputs.chromedriver-path }}" --port=9515 &
+          driver=$!
+          trap 'kill "$driver" ${trunk:-} 2>/dev/null || true' EXIT
+          for attempt in {1..30}; do
+            if curl --silent --fail http://127.0.0.1:9515/status; then break; fi
+            sleep 1
+          done
+          python3 tests/scripts/atlas-r0.py --driver http://127.0.0.1:9515
+          bash scripts/atlas.sh serve &
+          trunk=$!
+          for attempt in {1..240}; do
+            if curl --silent --fail --output /dev/null http://127.0.0.1:1421/vibehub-ui_bg.wasm; then break; fi
+            kill -0 "$trunk"
+            sleep 1
+          done
+          python3 tests/scripts/atlas-r0.py --driver http://127.0.0.1:9515 --base http://127.0.0.1:1421/
+        env:
+          CHROME_BINARY: ${{ steps.chrome.outputs.chrome-path }}
+      - name: Check embedded assets and read-only IPC in WebKitGTK
+        env:
+          WEBKIT_DISABLE_DMABUF_RENDERER: "1"
+          GDK_BACKEND: x11
+        run: |
+          xvfb-run -a dbus-run-session -- bash -eu -c '
+            tauri-driver &
+            driver=$!
+            trap "kill $driver" EXIT
+            for attempt in {1..30}; do
+              if curl --silent --fail http://127.0.0.1:4444/status; then break; fi
+              sleep 1
+            done
+            python3 tests/scripts/atlas-r0.py --driver http://127.0.0.1:4444 \
+              --desktop src-tauri/target/atlas-candidate/release/VibeHub
+          '
+
   dependency-policy:
     name: dependency audit and licenses
     runs-on: ubuntu-latest

@@ -3,7 +3,15 @@
 mod final_diff;
 
 use super::{api_error, failure, success, ApiResult, AppState, ErrorCode};
-use crate::{error::ApiError, services::workbench::VrPair};
+use crate::{
+    atlas_protocol::{
+        AtlasHandoffRequest, AtlasHandoffResponse, AtlasHandoffResult, HandoffAction,
+        HandoffOutcome, HandoffPhase, HandoffReceipt, Issue, Operation, PendingHandoff, PlanView,
+        PreparedHandoff, ReadFailure,
+    },
+    error::ApiError,
+    services::workbench::VrPair,
+};
 use final_diff::FinalDiff;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -94,36 +102,6 @@ pub struct Recorded {
     untracked: usize,
     unstaged: usize,
 }
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct PlanView {
-    plan_id: String,
-    private_root: String,
-    git_root: String,
-    branch: Option<String>,
-    operations: Vec<Operation>,
-    conflicts: Vec<Issue>,
-    deferred: Vec<Issue>,
-}
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct Operation {
-    path: String,
-    before: Option<FileInfo>,
-    after: FileInfo,
-}
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct FileInfo {
-    size: u64,
-    mode: u32,
-}
-#[derive(Debug, Deserialize, Serialize)]
-struct Issue {
-    path: String,
-    reason: String,
-}
-
 #[derive(Clone, PartialEq, Eq)]
 pub(super) struct Target {
     pub(super) project_id: String,
@@ -174,7 +152,150 @@ pub(crate) struct HandoffState {
 }
 pub(crate) type HandoffSessions = Mutex<HandoffState>;
 
+impl HandoffState {
+    pub(super) fn revoke_project_reviews(&mut self, project_id: &str) {
+        self.approvals
+            .retain(|_, approval| approval.plan.target.project_id != project_id);
+        for pending in self
+            .pending
+            .values_mut()
+            .filter(|pending| pending.plan.target.project_id == project_id)
+        {
+            pending.final_review = None;
+        }
+    }
+
+    pub(super) fn has_pending_project(&self, project_id: &str) -> bool {
+        self.pending
+            .values()
+            .any(|pending| pending.plan.target.project_id == project_id)
+    }
+
+    pub(super) fn blocks_profile_edit(&self, pair_id: &str) -> bool {
+        self.pending.contains_key(pair_id)
+            || self
+                .approvals
+                .get(pair_id)
+                .is_some_and(|approval| approval.at.elapsed() < TTL)
+    }
+}
+
+impl From<PendingView> for PendingHandoff {
+    fn from(view: PendingView) -> Self {
+        Self {
+            plan_id: view.plan_id,
+            copied: view.copied,
+            phase: match view.phase {
+                Phase::NoCopy => HandoffPhase::NoCopy,
+                Phase::ReadBack => HandoffPhase::ReadBack,
+                Phase::Unknown => HandoffPhase::Unknown,
+            },
+        }
+    }
+}
+
+#[cfg(feature = "atlas-candidate")]
+#[tauri::command]
+pub(crate) async fn atlas_handoff(
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, AppState>,
+    request: AtlasHandoffRequest,
+) -> Result<AtlasHandoffResult, ()> {
+    if window.label() != "atlas" {
+        return Err(());
+    }
+    Ok(state.atlas_handoff(request).await)
+}
+
 impl AppState {
+    pub async fn atlas_handoff(&self, request: AtlasHandoffRequest) -> AtlasHandoffResult {
+        if self.isolated_vr_home.is_none() {
+            return Err(ReadFailure::CapabilityUnavailable);
+        }
+        let AtlasHandoffRequest { scope, action } = request;
+        let id = |value: &str| Uuid::parse_str(value).map_err(|_| ReadFailure::InvalidArgument);
+        if scope.project_id.is_empty() || scope.project_id.len() > 128 {
+            return Err(ReadFailure::InvalidArgument);
+        }
+        id(&scope.pair_id)?;
+        let project_id = scope.project_id.clone();
+        let pair_id = scope.pair_id.clone();
+        let legacy =
+            match action {
+                HandoffAction::State => HandoffRequest::State {
+                    project_id,
+                    pair_id,
+                },
+                HandoffAction::Prepare => HandoffRequest::Prepare {
+                    project_id,
+                    pair_id,
+                },
+                HandoffAction::Confirm { confirmation_id } => HandoffRequest::Confirm {
+                    project_id,
+                    pair_id,
+                    confirmation_id: id(&confirmation_id)?,
+                },
+                HandoffAction::ReadFinal => HandoffRequest::ReadFinal {
+                    project_id,
+                    pair_id,
+                },
+                HandoffAction::RecordFinal {
+                    review_id,
+                    untracked_reviewed,
+                } => HandoffRequest::RecordFinal {
+                    project_id,
+                    pair_id,
+                    review_id: id(&review_id)?,
+                    untracked_reviewed,
+                },
+                HandoffAction::Discard { review_id } => {
+                    let review_id = id(&review_id)?;
+                    let mut state = self.handoff_sessions.lock().await;
+                    if state.approvals.get(&pair_id).is_some_and(|a| {
+                        a.id == review_id && a.plan.target.project_id == project_id
+                    }) {
+                        state.approvals.remove(&pair_id);
+                    }
+                    if let Some(pending) = state.pending.get_mut(&pair_id).filter(|pending| {
+                        pending.plan.target.project_id == project_id
+                            && pending
+                                .final_review
+                                .as_ref()
+                                .is_some_and(|(id, _, _)| *id == review_id)
+                    }) {
+                        pending.final_review = None;
+                    }
+                    return Ok(AtlasHandoffResponse {
+                        scope,
+                        outcome: HandoffOutcome::Discarded,
+                    });
+                }
+            };
+        let outcome = match self
+            .handoff(legacy)
+            .await
+            .map_err(super::atlas_read::public_failure)?
+        {
+            HandoffReadout::State(pending) => HandoffOutcome::State(pending.map(Into::into)),
+            HandoffReadout::Prepared(prepared) => HandoffOutcome::Prepared(PreparedHandoff {
+                preview: prepared.preview,
+                confirmation_id: prepared.confirmation_id.map(|id| id.to_string()),
+                pending: prepared.pending.map(Into::into),
+            }),
+            HandoffReadout::Pending(pending) => HandoffOutcome::Pending(pending.into()),
+            HandoffReadout::Rejected(_) => HandoffOutcome::Rejected,
+            HandoffReadout::Discarded(_) => HandoffOutcome::Discarded,
+            HandoffReadout::Final(diff) => HandoffOutcome::Final(diff.into()),
+            HandoffReadout::Recorded(receipt) => HandoffOutcome::Recorded(HandoffReceipt {
+                plan_id: receipt.plan_id,
+                copied: receipt.copied,
+                unstaged: receipt.unstaged,
+                untracked: receipt.untracked,
+            }),
+        };
+        Ok(AtlasHandoffResponse { scope, outcome })
+    }
+
     pub async fn relay_handoff(&self, request: HandoffRequest) -> ApiResult<HandoffReadout> {
         match self.handoff(request).await {
             Ok(data) => success(data),
@@ -417,6 +538,67 @@ impl AppState {
             root,
             pair,
         })
+    }
+
+    /// Atlas display-only preview. Unlike Prepare, this never saves review
+    /// metadata, allocates a pending session, or returns an approval.
+    pub(super) async fn preview_atlas_handoff(
+        &self,
+        project_id: &str,
+        pair_id: &str,
+    ) -> Result<PlanView, ApiError> {
+        if !cfg!(target_os = "linux") {
+            return Err(api_error(
+                ErrorCode::DependencyMissing,
+                "Preview currently requires Linux.",
+                false,
+            ));
+        }
+        let target = self.handoff_target(project_id, pair_id).await?;
+        let engine = self.handoff_engine().await?;
+        let caps = self.call_handoff(&engine, &["capabilities"]).await?;
+        let mut matching = caps["commands"]
+            .as_array()
+            .ok_or_else(invalid)?
+            .iter()
+            .filter(|op| op["name"] == "sync.plan");
+        if !matching.next().is_some_and(|op| {
+            op["requiresNetwork"] == false
+                && op["argumentsSchema"]["properties"]["preview"]["type"] == "boolean"
+        }) || matching.next().is_some()
+        {
+            return Err(api_error(
+                ErrorCode::ProtocolMismatch,
+                "VR lacks offline unsaved plan previews.",
+                false,
+            ));
+        }
+        if self.handoff_engine().await? != engine {
+            return Err(conflict("Approved VR executable changed."));
+        }
+        let response = self
+            .call_handoff(
+                &engine,
+                &[
+                    "sync",
+                    "plan",
+                    pair_id,
+                    "--direction",
+                    "private-to-git",
+                    "--preview",
+                ],
+            )
+            .await?;
+        if response["saved"] != false {
+            return Err(invalid());
+        }
+        let preview = plan_view(&target, &response["plan"])?;
+        if self.handoff_target(project_id, pair_id).await? != target
+            || self.handoff_engine().await? != engine
+        {
+            return Err(conflict("Project, Pair or approved VR executable changed."));
+        }
+        Ok(preview)
     }
 
     async fn prepare_handoff(
@@ -744,4 +926,90 @@ fn plan_view(target: &Target, plan: &Value) -> Result<PlanView, ApiError> {
         conflicts,
         deferred,
     })
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+    use crate::atlas_protocol::HandoffScope;
+
+    #[tokio::test]
+    async fn atlas_rejects_expired_copy_and_final_approvals_before_tool_access() {
+        let home = tempfile::tempdir().unwrap();
+        let state = AppState::open_atlas(home.path().join("candidate")).unwrap();
+        let scope = HandoffScope {
+            project_id: "unregistered".into(),
+            pair_id: Uuid::new_v4().to_string(),
+        };
+        let plan = || {
+            let root = home.path().join("missing");
+            let proof = blake3::hash(b"test only");
+            PlanBinding {
+                target: Target {
+                    project_id: scope.project_id.clone(),
+                    root: root.clone(),
+                    directories: [(0, 0); 3],
+                    pair: VrPair {
+                        id: scope.pair_id.clone(),
+                        name: String::new(),
+                        private_root: String::new(),
+                        git_root: String::new(),
+                        profile_id: String::new(),
+                    },
+                },
+                engine: Engine {
+                    binary: root,
+                    fingerprint: proof,
+                },
+                plan_id: "expired".into(),
+                digest: proof,
+                token: String::new(),
+                copies: 1,
+            }
+        };
+        let expired = Instant::now() - TTL;
+        let id = Uuid::new_v4();
+        state.handoff_sessions.lock().await.approvals.insert(
+            scope.pair_id.clone(),
+            Approval {
+                id,
+                at: expired,
+                plan: plan(),
+            },
+        );
+        let confirm = AtlasHandoffRequest {
+            scope: scope.clone(),
+            action: HandoffAction::Confirm {
+                confirmation_id: id.to_string(),
+            },
+        };
+        assert_eq!(
+            state.atlas_handoff(confirm).await.unwrap().outcome,
+            HandoffOutcome::Rejected
+        );
+        assert!(state.handoff_sessions.lock().await.approvals.is_empty());
+
+        state.handoff_sessions.lock().await.pending.insert(
+            scope.pair_id.clone(),
+            Pending {
+                plan: plan(),
+                phase: Phase::ReadBack,
+                final_review: Some((id, expired, blake3::hash(b"test only"))),
+            },
+        );
+        let record = AtlasHandoffRequest {
+            scope: scope.clone(),
+            action: HandoffAction::RecordFinal {
+                review_id: id.to_string(),
+                untracked_reviewed: true,
+            },
+        };
+        assert_eq!(
+            state.atlas_handoff(record).await,
+            Err(ReadFailure::ScopeChanged)
+        );
+        assert!(state.handoff_sessions.lock().await.pending[&scope.pair_id]
+            .final_review
+            .is_none());
+    }
 }

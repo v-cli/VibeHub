@@ -22,6 +22,23 @@ pub struct FinalDiff {
     #[serde(skip)]
     seal: blake3::Hash,
 }
+impl From<FinalDiff> for crate::atlas_protocol::FinalHandoff {
+    fn from(diff: FinalDiff) -> Self {
+        Self {
+            review_id: diff.review_id.map(|id| id.to_string()),
+            plan_id: diff.plan_id,
+            branch: diff.branch,
+            copied: diff.copied,
+            unstaged: diff.unstaged,
+            untracked: diff.untracked,
+            staged_only: diff.staged_only,
+            hidden_changes: diff.hidden_changes,
+            patch: diff.patch,
+            unavailable: diff.unavailable,
+        }
+    }
+}
+
 impl FinalDiff {
     pub(super) fn complete(&self) -> bool {
         self.unavailable.is_none()

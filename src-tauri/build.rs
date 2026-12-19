@@ -5,5 +5,12 @@ fn main() {
     println!("cargo:rerun-if-changed=icons/icon.png");
     println!("cargo:rerun-if-changed=icons/icon.icns");
     println!("cargo:rerun-if-changed=icons/icon.ico");
+    // Embedded Atlas assets can be added or removed between candidate builds.
+    if cfg!(all(
+        feature = "atlas-candidate",
+        feature = "custom-protocol"
+    )) {
+        println!("cargo:rerun-if-changed=../crates/vibehub-ui/dist");
+    }
     tauri_build::build()
 }
