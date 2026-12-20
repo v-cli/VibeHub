@@ -50,7 +50,9 @@ jobs:
 
   atlas-r0:
     name: Atlas candidate / Linux
-    runs-on: ubuntu-latest
+    # Keep Chrome for Testing on an explicit image with its normal sandbox.
+    # ubuntu-latest moved to 26.04 and failed before WebDriver opened a page.
+    runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@master
@@ -96,6 +98,8 @@ jobs:
         run: bash scripts/atlas.sh desktop-build
       - name: Check browser startup and hash navigation
         run: |
+          "$CHROME_BINARY" --version
+          "${{ steps.chrome.outputs.chromedriver-path }}" --version
           "${{ steps.chrome.outputs.chromedriver-path }}" --port=9515 &
           driver=$!
           trap 'kill "$driver" ${trunk:-} 2>/dev/null || true' EXIT

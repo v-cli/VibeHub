@@ -10,6 +10,7 @@ import os
 import runpy
 import threading
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -30,8 +31,18 @@ class Session:
             headers={"Content-Type": "application/json"},
             method=method,
         )
-        with urllib.request.urlopen(request, timeout=60) as response:
-            return json.load(response)["value"]
+        try:
+            with urllib.request.urlopen(request, timeout=60) as response:
+                return json.load(response)["value"]
+        except urllib.error.HTTPError as error:
+            with error:
+                if method != "POST" or path != "/session":
+                    raise
+                try:
+                    detail = json.loads(error.read(16_384))["value"]["message"]
+                except (ValueError, KeyError, TypeError):
+                    detail = "WebDriver did not return a session error message"
+            raise RuntimeError(f"WebDriver session creation failed (HTTP {error.code}): {detail}") from error
 
     def js(self, script):
         return self.call("POST", "/execute/sync", {"script": script, "args": []})
@@ -1093,6 +1104,8 @@ def exercise_foundation(session, fixture):
             account = 'atlas-reviewer' if fixture else 'Work'
             assert session.js(f"return [...document.querySelectorAll('.directory-row strong')].some(row => row.textContent === {account!r})")
             assert session.js("return !document.querySelector('main').innerText.includes('/not-installed/fixture-gh')")
+        # Hash navigation focuses the new heading on the next animation frame.
+        session.wait("return document.activeElement === document.querySelector('main h1')")
         check_fit()
         search('#directory-search', 'missing-atlas-record')
         session.wait("return document.querySelector('.directory-list')?.textContent.includes('No matching records.')")
@@ -1401,7 +1414,7 @@ def main():
         caps = {"browserName": "chrome", "goog:chromeOptions": options}
     session = Session(args.driver.rstrip("/"), caps)
     try:
-        if not args.desktop and os.environ.get("ATLAS_TEST_SCREENSHOTS_DIR"):
+        if not args.desktop:
             width, height = map(int, os.environ.get('ATLAS_TEST_VIEWPORT', '1280x800').split('x'))
             session.call("POST", "/goog/cdp/execute", {
                 "cmd": "Emulation.setDeviceMetricsOverride",
